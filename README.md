@@ -31,8 +31,11 @@ Chạy tại thư mục gốc repo (Windows PowerShell):
 # Dựng đầy đủ Campus.blend, Campus.glb, Campus_Overview.png và Campus_TopView.png (kèm mở lại .blend kiểm tra)
 & "E:\Blender 5.3\blender.exe" --background --factory-startup --python-exit-code 1 --python Blender/Campus/Blockout/build_campus.py
 
-# Mở lại Campus.blend để xác minh đơn vị mét, vị trí công trình, cấu trúc/khung hình GLB & PNG, viewport và camera
+# Mở lại Campus.blend để xác minh đơn vị mét, vị trí công trình, cấu trúc/khung hình GLB & PNG, đúng 5 camera và viewport
 & "E:\Blender 5.3\blender.exe" --background --factory-startup --python-exit-code 1 --python Blender/Campus/Blockout/build_campus.py -- --verify-only
+
+# (Tùy chọn QA) Render 2 ảnh cận cảnh Cổng 227 & lối vào GĐ1 vào thư mục tạm mà không thêm camera vào .blend/.glb
+& "E:\Blender 5.3\blender.exe" --background --factory-startup --python-exit-code 1 --python Blender/Campus/Blockout/build_campus.py -- --qa-closeups-only --output-dir .pytest_cache/qa_closeups
 
 # Chạy máy chủ MCP stdio chỉ-đọc (8 truy vấn cố định thông số khuôn viên, không chạy lệnh tùy ý)
 & "..\CampusTools\venv\Scripts\python.exe" Blender/Campus/Blockout/campus_mcp_server.py

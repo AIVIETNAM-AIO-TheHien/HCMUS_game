@@ -3,20 +3,26 @@
 ## Đã hoàn thành
 
 - Khung thư mục nguồn Blender, vị trí dành cho Unity và [định hướng thiết kế](DECISIONS.md).
-- Hồ sơ đối chiếu sơ đồ (`Sơ đồ trường.jpg`), 30 ảnh `IMG_7875.HEIC`–`IMG_7904.HEIC` đã giải mã và khung hình video mốc `00:04` tại [CAMPUS_SURVEY.md](CAMPUS_SURVEY.md) (đã hiệu chỉnh **Cổng chính 227** hở trời với trụ trái `227` và tường xanh `HCMUS` bên phải, **Cổng vào bãi giữ xe** ở `+X` giữa GĐ1/Văn phòng thông tin và Trung tâm Tin học, khu **ATM / lối phụ** ở `-X`, hành lang mở dãy C quay vào mái vòm C–B, mái trên dốc nông sẫm màu + hiên ngói đỏ dãy A và cột cờ lùi vào đầu sân B–A).
-- Bộ mã nguồn dựng cảnh khuôn viên cơ sở Nguyễn Văn Cừ cho Blender 5.3 và tiện ích MCP chỉ-đọc tại [Blender/Campus/Blockout](../Blender/Campus/Blockout/):
-  - [campus_spec.py](../Blender/Campus/Blockout/campus_spec.py), [build_campus.py](../Blender/Campus/Blockout/build_campus.py), [campus_mcp_server.py](../Blender/Campus/Blockout/campus_mcp_server.py) và [smoke_test_mcp.py](../Blender/Campus/Blockout/smoke_test_mcp.py).
-  - Kịch bản `--verify-only` đã được tăng cường kiểm tra vị trí công trình/cột cờ trong `.blend` mở lại, cấu trúc nhị phân và frustum `Cam_TopView_Plan` trong `Campus.glb` (16:9 không cắt đường Nguyễn Văn Cừ hay GĐ2), cùng chữ ký/kích thước PNG.
-  - Smoke test MCP stdio (`smoke_test_mcp.py`) đã được mở rộng để gọi và kiểm chứng đủ cả 8/8 tool chỉ-đọc qua giao thức `stdio` (lượt tích hợp trước đã xác nhận đăng ký đủ 8 tool và gọi 4/8 tool với `artifacts_all_present: true`; lượt tích hợp kế tiếp sẽ chạy lại full 8/8 tool cùng bản xuất Blender 5.3.1 sau các chỉnh sửa rà soát).
-- Bộ kiểm tra tự động tại `tests/test_docs.py`, `tests/test_campus_spec.py` và `tests/test_campus_tools.py`.
+- Hồ sơ đối chiếu sơ đồ (`Sơ đồ trường.jpg`), **cập nhật thực địa từ người dùng** (chỉ loại bỏ khối `Căng tin` phía trước dãy `H`, để trống làm sân lát gạch và cây xanh mở; giữ nguyên dãy `C`, `H` và xác nhận `GĐ2` + lối nối sang `F` vẫn tồn tại), 30 ảnh `IMG_7875.HEIC`–`IMG_7904.HEIC` đã giải mã, khung hình video mốc `00:04`, `gate-vietjack.png` và biểu trưng chính thức [hcmus-gate-logo.png](../Blender/Campus/Blockout/hcmus-gate-logo.png) tại [CAMPUS_SURVEY.md](CAMPUS_SURVEY.md).
+- Bộ mã nguồn dựng cảnh 11 công trình cho Blender 5.3, tiện ích MCP chỉ-đọc và bộ sản phẩm hoàn chỉnh tại [Blender/Campus/Blockout](../Blender/Campus/Blockout/):
+  - Mã nguồn & tiện ích: [campus_spec.py](../Blender/Campus/Blockout/campus_spec.py), [build_campus.py](../Blender/Campus/Blockout/build_campus.py), [campus_mcp_server.py](../Blender/Campus/Blockout/campus_mcp_server.py), [smoke_test_mcp.py](../Blender/Campus/Blockout/smoke_test_mcp.py) và biểu trưng [hcmus-gate-logo.png](../Blender/Campus/Blockout/hcmus-gate-logo.png).
+  - Sản phẩm đã dựng và xác minh: `Blender/Campus/Blockout/Campus.blend`, `Blender/Campus/Blockout/Campus.glb`, `Blender/Campus/Blockout/Campus_Overview.png` và `Blender/Campus/Blockout/Campus_TopView.png`.
+  - Chi tiết kiến trúc & kiểm chứng đã hoàn tất:
+    - **11 công trình** (`I`, `GD1`, `INFO`, `IT`, `F`, `GD2`, `B`, `C`, `A`, `E`, `H`), chỉ loại bỏ khối `Căng tin` phía trước dãy `H` (để trống làm sân lát gạch và mảng cây xanh mở), giữ nguyên `C`, `H` và `GĐ2` + lối nối có mái che sang `F`.
+    - **GĐ1 mặt trái (`-X`)** đúng `vid5.jpg`: phẳng ngang sân không bậc thang, khoảng tiếp cận thông thoáng với **2 cửa lớn khung gỗ đậm cánh kính tối màu** đặt song song dưới mái đón cột mảnh.
+    - **Cổng chính 227** mở thông suốt `X = 0.8..9.2 m` thẳng vạch sang đường/trục đi bộ chính, trụ trái `227`, cổng sắt tối màu và gắn **biểu trưng chính thức `hcmus-gate-logo.png` (`206×65`)** trên tường xanh phải bằng 859 quad lưới phẳng trắng chuẩn tỷ lệ (hiển thị đồng nhất ở Cycles, Viewport và GLB, không tăng số đối tượng).
+    - Góc phối cảnh 3/4 trên cao phía trước-trái (`Cam_Overview_34`, `-X`) thấy rõ trục đỉnh mái `GĐ2` vượt qua đầu trái dãy `F`, giữ **đúng 5 camera xuất** (TopView PNG `1600×1200` 4:3 `render_ortho_scale=184 m`, GLB/blend 16:9 `ortho_scale=242 m` đầy khung từ Nguyễn Văn Cừ tới GĐ2; cờ tùy chọn `--qa-closeups-only` cho 2 ảnh cận cảnh QA đã chỉnh lùi Cổng 227 +22% và đặt góc GĐ1 phía trong hàng cây không bị che mà không ghi thêm camera), băng quả trám trắng ngang trên sảnh Tòa nhà I theo `vid6.jpg`, và siết chặt bộ kiểm tra nhị phân GLB + PNG (`zlib`/CRC-32).
+  - Kết quả tích hợp thực tế cho bản dựng 11 công trình hiện hành:
+    - Dựng Blender 5.3.1 CPU Cycles (`--python-exit-code 1`) và mở lại `--verify-only`: **đạt** (xác minh 20 lưới gom BMesh, đúng 5 camera, vị trí 11 công trình, cấu trúc/frustum GLB và giải mã PNG).
+    - Kiểm thử MCP thật qua `stdio` (`smoke_test_mcp.py`): **đạt `8/8` tool** với `artifacts_all_present: true`.
+    - Bộ kiểm tra tự động `python -m pytest -q`: **`20 passed`** (`tests/test_docs.py`, `tests/test_campus_spec.py`, `tests/test_campus_tools.py`).
 - Kế hoạch thực thi: [plans/active/campus-nvc-blockout.md](plans/active/campus-nvc-blockout.md).
 
 ## Chờ thực hiện ở giai đoạn sau
 
-- Chạy lại lượt xuất Blender 5.3.1 (`--python-exit-code 1`), `--verify-only` và smoke test MCP 8/8 tool qua `stdio` để tích hợp bộ artifact cuối sau đợt sửa rà soát.
 - Hiệu chuẩn kích thước đo đạc thực địa / phương vị thực tế và bổ sung mặt đứng cho các khu vực thiếu góc chụp (`H`, `GĐ2`, `Trung tâm Tin học`, `Văn phòng thông tin`, khu ATM trái).
 - Tạo dự án Unity (`Unity/HCMUS_game/`), kiểm tra tỷ lệ đi bộ góc nhìn thứ ba, va chạm và hoàn thiện nội thất / đời sống sinh viên.
 
 ## Bước tiếp theo
 
-Chạy lại bộ lệnh Blender 5.3 (`--python-exit-code 1`) và `smoke_test_mcp.py` (8/8 tool) ghi trong [CAMPUS_SURVEY.md](CAMPUS_SURVEY.md), đối chiếu trực quan sản phẩm mới, sau đó chuẩn bị hiệu chuẩn thực địa và chuyển sang mốc 3 trong [lộ trình](ROADMAP.md).
+Hiệu chuẩn thực địa cho các khu vực thiếu ảnh cận và chuyển sang mốc 3 trong [lộ trình](ROADMAP.md) (tạo dự án Unity và kiểm tra đi thử góc nhìn thứ ba).

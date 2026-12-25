@@ -33,11 +33,11 @@ def _assert_all_tool_payloads(results: dict[str, dict[str, Any]]) -> None:
 
     overview = results["get_campus_overview"]
     assert overview["invariants_ok"] is True
-    assert overview["counts"]["buildings"] == 12
+    assert overview["counts"]["buildings"] == 11
 
     buildings = results["list_buildings"]
-    assert buildings["count"] == 12
-    assert len(buildings["buildings"]) == 12
+    assert buildings["count"] == 11
+    assert len(buildings["buildings"]) == 11
 
     b_i = results["get_building_details"]
     assert b_i["found"] is True
@@ -47,6 +47,8 @@ def _assert_all_tool_payloads(results: dict[str, dict[str, Any]]) -> None:
     adj = results["get_adjacencies"]
     assert adj["all_passed"] is True
     assert adj["overlaps"] == []
+    assert adj["invariants"]["LEFT_CORRIDOR_ONLY_C_AND_H_NO_CANTEEN"] is True
+    assert adj["invariants"]["GD2_REAR_LEFT"] is True
     assert adj["invariants"]["FLAGPOLE_INSIDE_BA_COURTYARD"] is True
 
     routes = results["list_landmarks_and_routes"]
@@ -56,7 +58,10 @@ def _assert_all_tool_payloads(results: dict[str, dict[str, Any]]) -> None:
     cams = results["list_cameras"]
     assert len(cams["cameras"]) == 5
     assert cams["framing_checks"]["Cam_Overview_34"]["all_in_frame"] is True
-    assert cams["framing_checks"]["Cam_TopView_Plan"]["all_in_frame"] is True
+    assert cams["framing_checks"]["GD2_overview_visibility"]["visible"] is True
+    assert cams["framing_checks"]["Cam_TopView_Plan_PNG_4x3"]["all_in_frame"] is True
+    assert cams["framing_checks"]["Cam_TopView_Plan_GLB_16x9"]["all_in_frame"] is True
+    assert cams["framing_checks"]["Cam_EyeLevel_Courtyard_BA_flagpole"]["all_in_frame"] is True
 
     gaps = results["get_survey_notes_and_gaps"]
     assert len(gaps["observations"]) >= 3

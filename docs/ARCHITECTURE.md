@@ -29,14 +29,14 @@ HCMUS-Simulator/                 Thư mục làm việc trên máy
 
 ## Cấu trúc cảnh trong `Campus.blend`
 
-Kịch bản [build_campus.py](../Blender/Campus/Blockout/build_campus.py) gom hình học chi tiết (cửa sổ, lam chắn nắng, bậc thang, mái ngói, khung quả trám, tán cây) bằng `bmesh` vào 21 đối tượng lưới đặt tên rõ ràng (tránh hàng nghìn khối rời) trong 6 collection theo đơn vị mét (`1.0 BU = 1.0 m`, trục `+/-X`, `+/-Y` theo quy ước sơ đồ mặt bằng):
+Kịch bản [build_campus.py](../Blender/Campus/Blockout/build_campus.py) gom hình học chi tiết (cửa sổ, lam chắn nắng, cửa gỗ lớn GĐ1, mái ngói, băng quả trám ngang, biểu trưng chính thức [hcmus-gate-logo.png](../Blender/Campus/Blockout/hcmus-gate-logo.png) dạng quad phẳng trắng, tán cây) bằng `bmesh` vào **20 đối tượng lưới** đặt tên rõ ràng (11 công trình theo cập nhật thực địa mới nhất của người dùng — chỉ loại bỏ `Căng tin`, giữ nguyên `C`, `H` và `GĐ2`) trong 6 collection theo đơn vị mét (`1.0 BU = 1.0 m`, trục `+/-X`, `+/-Y` theo quy ước sơ đồ mặt bằng):
 
-1. `00_Site_and_Roads`: nền khuôn viên, đường Nguyễn Văn Cừ, vỉa hè, đường xe bãi giữ xe bên phải (`+X`), lối đi phụ / khu ATM bên trái (`-X`), trục đi bộ trung tâm, bồn cây, hàng rào và 3 lối cổng (`Cổng chính 227`, `Cổng vào bãi giữ xe`, `Khu ATM & lối phụ trái`).
+1. `00_Site_and_Roads`: nền khuôn viên, đường Nguyễn Văn Cừ, vỉa hè, đường xe bãi giữ xe bên phải (`+X`), lối đi phụ / khu ATM bên trái (`-X`), trục đi bộ trung tâm, sân mở phía trái trước dãy H (vị trí cũ của Căng tin), hàng rào và 3 lối cổng (`Cổng chính 227` mở thông `X = 0.8..9.2` gắn logo chính thức, `Cổng vào bãi giữ xe`, `Khu ATM & lối phụ trái`).
 2. `01_Buildings_Front`: `Building_I`, `Building_GD1`, `Building_InfoOffice`, `Building_ITCenter`.
-3. `02_Buildings_Core`: `Building_F`, `Building_B`, `Building_C`, `Canopy_CB_Vault`, `Building_A`, `Building_E`, `Building_H`, `Building_Canteen`, `Building_GD2`.
+3. `02_Buildings_Core`: `Building_F`, `Building_GD2`, `Building_B`, `Building_C`, `Canopy_CB_Vault`, `Building_A`, `Building_E`, `Building_H`.
 4. `03_Landscape_and_Trees`: `Trees_TwinRows_MainPlaza`, `Trees_Courtyard_Landmarks`, `Trees_Street_and_Perimeter`.
 5. `04_Street_and_Campus_Props`: `Landmark_Flagpole`, `Campus_Benches_and_Planters`, `Campus_Signage_and_StreetFurniture`.
-6. `05_Lighting_and_Cameras`: ánh sáng ban ngày `Sun_Key_Daylight` cùng 5 camera (`Cam_Overview_34`, `Cam_TopView_Plan`, `Cam_EyeLevel_MainGate`, `Cam_EyeLevel_Courtyard_BA`, `Cam_EyeLevel_BuildingI_Plaza`).
+6. `05_Lighting_and_Cameras`: ánh sáng ban ngày `Sun_Key_Daylight` cùng **đúng 5 camera xuất** (`Cam_Overview_34`, `Cam_TopView_Plan`, `Cam_EyeLevel_MainGate`, `Cam_EyeLevel_Courtyard_BA`, `Cam_EyeLevel_BuildingI_Plaza`). Các ảnh cận cảnh QA (`--qa-closeups-only`) dùng camera tạm và tự xóa sau khi render.
 
 Viewport 3D mặc định lưu trong `Campus.blend` được đặt sẵn chế độ `SOLID` với màu theo vật liệu (`MATERIAL`), ánh sáng `STUDIO` có bóng mềm, tắt overlay/lưới gốc và đóng khung trọn mô hình ở góc 3/4 trên cao để mở file thấy ngay toàn cảnh.
 

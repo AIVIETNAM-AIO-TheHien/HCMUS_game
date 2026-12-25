@@ -26,6 +26,7 @@ import random
 import struct
 import sys
 from typing import Any
+import zlib
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
@@ -195,6 +196,7 @@ class MeshBatch:
         self.bm = bmesh.new()
         self._slot_map: dict[str, int] = {}
         self._slot_order: list[str] = []
+        self._front_y_faces: list[Any] = []
 
     def _mat_index(self, mat_name: str) -> int:
         idx = self._slot_map.get(mat_name)
@@ -599,9 +601,36 @@ class MeshBatch:
                 pos = (cx, cy - offset, cz)
             self.add_block_letter(ch, pos, facing, char_size, depth, mat)
 
+    def add_front_y_quad(
+        self,
+        x0: float,
+        x1: float,
+        y_plane: float,
+        z0: float,
+        z1: float,
+        mat: str,
+    ) -> None:
+        """Add a single-sided front-facing (-Y normal) planar quad for crisp vector/pixel signage."""
+        if x1 <= x0 + 1e-6 or z1 <= z0 + 1e-6:
+            return
+        v0 = self.bm.verts.new((x0, y_plane, z0))
+        v1 = self.bm.verts.new((x1, y_plane, z0))
+        v2 = self.bm.verts.new((x1, y_plane, z1))
+        v3 = self.bm.verts.new((x0, y_plane, z1))
+        face = self.bm.faces.new((v0, v1, v2, v3))
+        face.material_index = self._mat_index(mat)
+        face.smooth = False
+        self._front_y_faces.append(face)
+
     def finalize(self, collection: Any) -> Any:
         """Convert accumulated BMesh into a clean, single Blender object linked to ``collection``."""
-        bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
+        solid_faces = [f for f in self.bm.faces if f not in self._front_y_faces]
+        if solid_faces:
+            bmesh.ops.recalc_face_normals(self.bm, faces=solid_faces)
+        for face in self._front_y_faces:
+            face.normal_update()
+            if face.normal.y > 0.0:
+                face.normal_flip()
         mesh = bpy.data.meshes.new(name=f"{self.name}_Mesh")
         self.bm.to_mesh(mesh)
         self.bm.free()
@@ -744,48 +773,49 @@ def build_building_I(materials: dict[str, Any], col: Any) -> Any:
     for px0, px1 in ((x0, x0 + pier_w), (x1 - pier_w, x1)):
         b.add_box(px0, y0 - 0.15, 1.35, px1, y1 + 0.15, h - 1.35, "Mat_Coral_Red_I")
 
-    # 4. Monumental double-height front entrance portico (south face, centered)
-    port_x0, port_x1 = cx - 9.2, cx + 9.2
+    # 4. Monumental double-height front entrance portico (south face, matching vid6.jpg):
+    # Wide terracotta-orange colonnade (6 giant columns), continuous overhanging red-orange fascia,
+    # and signature HORIZONTAL white diamond-lattice frieze band tucked directly beneath the fascia!
+    port_x0, port_x1 = x0 + pier_w + 0.4, x1 - pier_w - 0.4
     port_h = 9.4
-    # Granite entrance podium terrace supporting the 4 giant red-orange columns
-    b.add_box(port_x0 - 0.45, y0 - 1.65, 0.0, port_x1 + 0.45, y0 + 0.2, 1.35, "Mat_Granite_Dark")
-    # Deep shaded entrance lobby wall + glass doors
+    # Granite entrance podium terrace supporting the wide front colonnade
+    b.add_box(port_x0 - 0.35, y0 - 1.65, 0.0, port_x1 + 0.35, y0 + 0.2, 1.35, "Mat_Granite_Dark")
+    # Deep shaded entrance lobby glazing behind the giant columns
     b.add_box(port_x0 + 0.8, y0 + 1.4, 1.35, port_x1 - 0.8, y0 + 2.2, port_h - 0.5, "Mat_Glass_Dark")
-    for mx in range(7):
-        gx = (port_x0 + 1.2) + (port_x1 - port_x0 - 2.4) * (mx / 6.0)
+    for mx in range(11):
+        gx = (port_x0 + 1.2) + (port_x1 - port_x0 - 2.4) * (mx / 10.0)
         b.add_box(gx - 0.08, y0 + 1.32, 1.35, gx + 0.08, y0 + 1.55, port_h - 0.5, "Mat_Bronze_Frame")
-    # 4 Giant red-orange/coral square entry columns (signature video cue!)
-    for col_x in (port_x0 + 0.9, port_x0 + 5.6, port_x1 - 5.6, port_x1 - 0.9):
-        b.add_box(col_x - 0.58, y0 - 1.25, 1.35, col_x + 0.58, y0 - 0.05, port_h, "Mat_Coral_Red_I")
-        b.add_box(col_x - 0.68, y0 - 1.35, 1.35, col_x + 0.68, y0 + 0.05, 1.75, "Mat_Granite_Dark")
-    # Bold projecting portico canopy slab & coral-red fascia
-    b.add_box(port_x0 - 0.5, y0 - 1.85, port_h - 0.2, port_x1 + 0.5, y0 + 1.6, port_h + 0.65, "Mat_Cream_Light")
-    b.add_box(port_x0 - 0.55, y0 - 1.92, port_h + 0.22, port_x1 + 0.55, y0 - 1.78, port_h + 0.60, "Mat_Coral_Red_I")
-    # Broad granite entrance staircase ascending cleanly to the podium terrace with 4 stainless handrails
-    b.add_stairs(port_x0 + 0.6, port_x1 - 0.6, y0 - 4.45, y0 - 1.60, 0.0, 1.35, 7, "+Y", "Mat_Paving_Light", "Mat_Steel_Brushed", rail_count=4)
-    # Dark granite stair cheek walls
-    b.add_box(port_x0 + 0.25, y0 - 4.55, 0.0, port_x0 + 0.62, y0 - 1.60, 1.42, "Mat_Granite_Dark")
-    b.add_box(port_x1 - 0.62, y0 - 4.55, 0.0, port_x1 - 0.25, y0 - 1.60, 1.42, "Mat_Granite_Dark")
+    # 6 Giant red-orange/coral square entry columns across the monumental portico (vid6.jpg)
+    n_cols = 6
+    for ci in range(n_cols):
+        col_x = (port_x0 + 1.1) + (port_x1 - port_x0 - 2.2) * (ci / float(n_cols - 1))
+        b.add_box(col_x - 0.54, y0 - 1.25, 1.35, col_x + 0.54, y0 - 0.05, port_h - 0.55, "Mat_Coral_Red_I")
+        b.add_box(col_x - 0.64, y0 - 1.35, 1.35, col_x + 0.64, y0 + 0.05, 1.75, "Mat_Granite_Dark")
+    # Signature HORIZONTAL crisp white diamond-lattice frieze band right under the orange canopy (vid6.jpg!)
+    _add_diamond_lattice_south(
+        b, port_x0 + 0.6, port_x1 - 0.6, y0 - 0.35, 6.75, 8.75, nx=15, nz=1,
+        mat_white="Mat_Crisp_White", mat_glass="Mat_Glass_Dark"
+    )
+    # Bold overhanging terracotta-orange portico canopy slab (vid6.jpg)
+    b.add_box(port_x0 - 0.65, y0 - 2.15, port_h - 0.65, port_x1 + 0.65, y0 + 1.6, port_h + 0.45, "Mat_Coral_Red_I")
+    b.add_box(port_x0 - 0.70, y0 - 2.20, port_h + 0.30, port_x1 + 0.70, y0 + 1.65, port_h + 0.55, "Mat_Cream_Light")
+    # Broad granite entrance staircase centered in front of the portico with 4 stainless handrails
+    stair_x0, stair_x1 = cx - 9.2, cx + 9.2
+    b.add_stairs(stair_x0 + 0.4, stair_x1 - 0.4, y0 - 4.45, y0 - 1.60, 0.0, 1.35, 7, "+Y", "Mat_Paving_Light", "Mat_Steel_Brushed", rail_count=4)
+    b.add_box(stair_x0, y0 - 4.55, 0.0, stair_x0 + 0.42, y0 - 1.60, 1.42, "Mat_Granite_Dark")
+    b.add_box(stair_x1 - 0.42, y0 - 4.55, 0.0, stair_x1, y0 - 1.60, 1.42, "Mat_Granite_Dark")
 
-    # 5. Signature crisp white diamond-lattice screens flanking the red-orange portico!
-    _add_diamond_lattice_south(b, x0 + pier_w + 0.35, port_x0 - 0.45, y0, 1.55, 15.8, nx=4, nz=7, mat_white="Mat_Crisp_White", mat_glass="Mat_Glass_Dark")
-    _add_diamond_lattice_south(b, port_x1 + 0.45, x1 - pier_w - 0.35, y0, 1.55, 15.8, nx=4, nz=7, mat_white="Mat_Crisp_White", mat_glass="Mat_Glass_Dark")
-
-    # 6. Horizontal beige-cream spandrel bands + recessed window ribbons across all upper storeys
+    # 5. Horizontal beige-cream spandrel bands + recessed window ribbons across all upper storeys
     floor_h = 3.12
     for fl in range(11):
         zf = 1.4 + fl * floor_h
         if zf + floor_h > h - 1.0:
             break
-        # Continuous crisp beige-cream horizontal spandrel bands
+        # Continuous crisp beige-cream horizontal spandrel & window bands across full width above portico
         if fl >= 3:
             b.add_box(x0 + pier_w, y0 - 0.12, zf, x1 - pier_w, y0 + 0.52, zf + 1.15, "Mat_Cream_Light")
-        # South window bands above portico / above diamond lattices
-        if fl >= 3:
-            sx0 = x0 + pier_w + 0.2 if fl >= 5 else port_x0 - 0.1
-            sx1 = x1 - pier_w - 0.2 if fl >= 5 else port_x1 + 0.1
             _add_window_ribbon_y(
-                b, sx0, sx1, y0, zf + 1.15, zf + floor_h - 0.15, -1.0, 2.3,
+                b, x0 + pier_w + 0.2, x1 - pier_w - 0.2, y0, zf + 1.15, zf + floor_h - 0.15, -1.0, 2.3,
                 "Mat_Glass_Dark", "Mat_Bronze_Frame", "Mat_Cream_Light", ledge_depth=0.48
             )
         # North facade (facing Building C alley, verified in IMG_7877.HEIC)
@@ -809,7 +839,7 @@ def build_building_I(materials: dict[str, Any], col: Any) -> Any:
             )
 
     # Subtle vertical pilaster ribs dividing the main south tower into 3 crisp bays (end cleanly at roof crown)
-    for px in (port_x0 - 0.25, port_x1 + 0.25):
+    for px in (cx - 9.45, cx + 9.45):
         b.add_box(px - 0.35, y0 - 0.28, 9.8, px + 0.35, y0 + 0.45, h - 1.35, "Mat_Cream_Light")
 
     # North ground blue-and-white Campus Innovation banner (observed in IMG_7877.HEIC)
@@ -836,46 +866,175 @@ def build_building_I(materials: dict[str, Any], col: Any) -> Any:
     return b.finalize(col)
 
 
+def _decode_png_rgba_stdlib(png_path: Path) -> tuple[int, int, list[tuple[int, int, int]]]:
+    """Stdlib-only RGBA PNG alpha-run decoder (used outside Blender for portable tests)."""
+    raw = png_path.read_bytes()
+    if len(raw) < 33 or raw[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError(f"Invalid PNG file: {png_path}")
+    w, h, bd, ct, _comp, _filt, interlace = struct.unpack_from(">IIBBBBB", raw, 16)
+    if bd != 8 or ct not in (4, 6) or interlace != 0:
+        raise ValueError(f"Unsupported PNG format for logo runs: {w}x{h} bd={bd} ct={ct} interlace={interlace}")
+    pos = 8
+    idats: list[bytes] = []
+    while pos + 12 <= len(raw):
+        clen, ctype = struct.unpack_from(">I4s", raw, pos)
+        if ctype == b"IDAT":
+            idats.append(raw[pos + 8 : pos + 8 + clen])
+        elif ctype == b"IEND":
+            break
+        pos += 12 + clen
+    data = zlib.decompress(b"".join(idats))
+    bpp = 4 if ct == 6 else 2
+    stride = w * bpp
+    recon = bytearray(h * stride)
+    for y in range(h):
+        ftype = data[y * (1 + stride)]
+        row = data[y * (1 + stride) + 1 : (y + 1) * (1 + stride)]
+        out_off = y * stride
+        for i in range(stride):
+            a = recon[out_off + i - bpp] if i >= bpp else 0
+            b_val = recon[out_off - stride + i] if y > 0 else 0
+            c_val = recon[out_off - stride + i - bpp] if (y > 0 and i >= bpp) else 0
+            v = row[i]
+            if ftype == 1:
+                v = (v + a) & 255
+            elif ftype == 2:
+                v = (v + b_val) & 255
+            elif ftype == 3:
+                v = (v + ((a + b_val) >> 1)) & 255
+            elif ftype == 4:
+                p = a + b_val - c_val
+                pa, pb, pc = abs(p - a), abs(p - b_val), abs(p - c_val)
+                pr = a if (pa <= pb and pa <= pc) else (b_val if pb <= pc else c_val)
+                v = (v + pr) & 255
+            recon[out_off + i] = v
+
+    runs: list[tuple[int, int, int]] = []
+    for y in range(h):
+        row_from_bottom = (h - 1) - y
+        x = 0
+        while x < w:
+            alpha = recon[y * stride + x * bpp + (bpp - 1)]
+            if alpha >= 102:
+                x0 = x
+                x += 1
+                while x < w and recon[y * stride + x * bpp + (bpp - 1)] >= 102:
+                    x += 1
+                runs.append((row_from_bottom, x0, x))
+            else:
+                x += 1
+    return w, h, runs
+
+
+def load_logo_alpha_runs(
+    logo_path: Path,
+    alpha_threshold: float = 0.40,
+) -> tuple[int, int, list[tuple[int, int, int]]]:
+    """Load horizontal opaque alpha runs from ``hcmus-gate-logo.png`` via Blender ``image.pixels`` (stdlib fallback outside Blender)."""
+    abs_logo = logo_path.expanduser().resolve()
+    if not abs_logo.is_file():
+        raise FileNotFoundError(f"Official HCMUS gate logo PNG not found: {abs_logo}")
+
+    if bpy is not None and hasattr(bpy, "data") and hasattr(bpy.data, "images"):
+        img = bpy.data.images.load(str(abs_logo), check_existing=False)
+        try:
+            w, h = int(img.size[0]), int(img.size[1])
+            ch = max(int(getattr(img, "channels", 4)), 4)
+            pixels = list(img.pixels)
+        finally:
+            bpy.data.images.remove(img)
+        runs: list[tuple[int, int, int]] = []
+        row_floats = w * ch
+        for row in range(h):
+            base = row * row_floats
+            x = 0
+            while x < w:
+                if pixels[base + x * ch + 3] >= alpha_threshold:
+                    x0 = x
+                    x += 1
+                    while x < w and pixels[base + x * ch + 3] >= alpha_threshold:
+                        x += 1
+                    runs.append((row, x0, x))
+                else:
+                    x += 1
+        return w, h, runs
+
+    return _decode_png_rgba_stdlib(abs_logo)
+
+
 def build_building_GD1(materials: dict[str, Any], col: Any) -> Any:
-    """Build Lecture Hall 1 (GD1) — iconic cream 2-storey hall with vertical red fins."""
+    """Build Lecture Hall 1 (GD1) matching vid5.jpg: flat ground-level west entry with 2 large wood-framed doors & red fins."""
     s = cs.BUILDINGS_BY_ID["GD1"]
     b = MeshBatch(s.object_name, materials)
     x0, y0, x1, y1, h = s.x0, s.y0, s.x1, s.y1, s.height
 
-    # Granite plinth
-    b.add_box(x0 - 0.2, y0 - 0.2, 0.0, x1 + 0.2, y1 + 0.2, 0.95, "Mat_Granite_Dark")
-    # Cream main volume
-    b.add_box(x0 + 0.25, y0 + 0.25, 0.95, x1 - 0.25, y1 - 0.25, h - 0.65, "Mat_Cream_Light")
+    # Low ground curb plinth on non-entry sides only (west entrance approach stays 100% flush ground-level, NO stairs!)
+    b.add_box(x0 + 0.25, y0 - 0.15, 0.0, x1 + 0.15, y1 + 0.15, 0.28, "Mat_Granite_Dark")
+    # Cream main volume seated cleanly down to ground Z=0.0
+    b.add_box(x0 + 0.25, y0 + 0.25, 0.0, x1 - 0.25, y1 - 0.25, h - 0.65, "Mat_Cream_Light")
 
-    # Recessed dark glazed bands on both storeys around South, West, East, and North
-    for z_lo, z_hi in ((1.9, 4.9), (5.9, 9.1)):
+    # South, North, East recessed glazed window bands across both storeys
+    for z_lo, z_hi in ((1.6, 4.5), (5.9, 9.1)):
         _add_window_ribbon_y(b, x0 + 1.4, x1 - 1.4, y0, z_lo, z_hi, -1.0, 2.2, "Mat_Glass_Dark", "Mat_Bronze_Frame")
         _add_window_ribbon_y(b, x0 + 1.8, x1 - 1.8, y1, z_lo, z_hi, +1.0, 2.4, "Mat_Glass_Dark", "Mat_Bronze_Frame")
-        _add_window_ribbon_x(b, y0 + 1.5, y1 - 1.5, x0, z_lo, z_hi, -1.0, 2.2, "Mat_Glass_Dark", "Mat_Bronze_Frame")
         _add_window_ribbon_x(b, y0 + 1.5, y1 - 1.5, x1, z_lo, z_hi, +1.0, 2.2, "Mat_Glass_Dark", "Mat_Bronze_Frame")
 
+    # West entrance facade (-X, matching vid5.jpg):
+    # Ground level: 2 distinct LARGE wood-framed dark-glazed double doors at Z=0.0..3.25 with clear flat approach!
+    door_specs = ((-25.8, -22.5), (-21.5, -18.2))
+    for dy0, dy1 in door_specs:
+        d_mid = 0.5 * (dy0 + dy1)
+        # Recessed dark glazed double-door leaves + sidelights
+        b.add_box(x0 + 0.08, dy0 + 0.14, 0.05, x0 + 0.42, dy1 - 0.14, 3.12, "Mat_Glass_Dark")
+        # Bold outer wood jambs, header, and threshold sill (Mat_Wood_Teak)
+        b.add_box(x0 - 0.06, dy0, 0.0, x0 + 0.28, dy0 + 0.16, 3.28, "Mat_Wood_Teak")
+        b.add_box(x0 - 0.06, dy1 - 0.16, 0.0, x0 + 0.28, dy1, 3.28, "Mat_Wood_Teak")
+        b.add_box(x0 - 0.06, dy0, 3.12, x0 + 0.28, dy1, 3.30, "Mat_Wood_Teak")
+        b.add_box(x0 - 0.04, dy0, 2.44, x0 + 0.24, dy1, 2.58, "Mat_Wood_Teak")  # transom bar
+        # Vertical wood stiles dividing wide double doors & flanking sidelights
+        for my in (dy0 + 0.72, d_mid, dy1 - 0.72):
+            b.add_box(x0 - 0.03, my - 0.06, 0.0, x0 + 0.22, my + 0.06, 3.16, "Mat_Wood_Teak")
+        # Sleek vertical stainless door handles on each double leaf
+        b.add_box(x0 - 0.08, d_mid - 0.18, 0.95, x0 - 0.02, d_mid - 0.13, 1.55, "Mat_Steel_Brushed")
+        b.add_box(x0 - 0.08, d_mid + 0.13, 0.95, x0 - 0.02, d_mid + 0.18, 1.55, "Mat_Steel_Brushed")
+
+    # Ground-level low dark louvered flank windows outside the two entrance doors (vid5.jpg)
+    _add_window_ribbon_x(b, y0 + 0.9, -27.2, x0 + 0.25, 1.15, 2.55, -1.0, 1.4, "Mat_Shutter_Dark", "Mat_Wood_Teak")
+    _add_window_ribbon_x(b, -16.8, y1 - 0.9, x0 + 0.25, 1.15, 2.55, -1.0, 1.4, "Mat_Shutter_Dark", "Mat_Wood_Teak")
+
+    # Upper-storey dark shuttered window groups on west facade (above the red-fin balcony strip, matching vid5.jpg)
+    _add_window_ribbon_x(b, -28.4, -23.6, x0 + 0.25, 6.75, 9.05, -1.0, 1.2, "Mat_Shutter_Dark", "Mat_Wood_Teak")
+    _add_window_ribbon_x(b, -20.4, -15.6, x0 + 0.25, 6.75, 9.05, -1.0, 1.2, "Mat_Shutter_Dark", "Mat_Wood_Teak")
+
+    # Flat cantilevered entrance canopy on slim dark posts (clear open ground approach, NO stairs!)
+    b.add_box(x0 - 2.35, -27.2, 3.72, x0 + 0.30, -16.8, 4.14, "Mat_Cream_Light")
+    b.add_box(x0 - 2.40, -27.25, 3.94, x0 - 2.28, -16.75, 4.14, "Mat_Fin_Red_GD1")
+    for py in (-26.9, -22.0, -17.1):
+        b.add_cylinder(x0 - 2.15, py, 0.0, 3.72, 0.08, 0.08, 10, "Mat_Bronze_Frame", smooth=True)
+
     # Iconic rhythmic vertical terracotta-red sunshade fins (GD1 signature!)
-    fin_z0, fin_z1 = 1.65, h - 0.85
+    fin_z0, fin_z1 = 1.55, h - 0.85
     fin_step = 1.15
     # South facade vertical red fins
     n_s = int((x1 - x0 - 2.0) / fin_step)
     for i in range(n_s + 1):
         fx = x0 + 1.0 + i * ((x1 - x0 - 2.0) / max(n_s, 1))
         b.add_box(fx - 0.08, y0 - 0.58, fin_z0, fx + 0.08, y0 + 0.25, fin_z1, "Mat_Fin_Red_GD1")
-    # West facade (facing central twin-tree plaza!) vertical red fins
-    n_w = int((y1 - y0 - 2.2) / fin_step)
+    # West facade upper balcony vertical red-fin railing band right above the canopy (vid5.jpg!)
+    n_w = int((y1 - y0 - 2.0) / 0.85)
     for i in range(n_w + 1):
-        fy = y0 + 1.1 + i * ((y1 - y0 - 2.2) / max(n_w, 1))
-        # Leave clear double-door entrance opening at ground center
-        z_start = 4.6 if (-24.5 < fy < -19.5) else fin_z0
-        b.add_box(x0 - 0.58, fy - 0.08, z_start, x0 + 0.25, fy + 0.08, fin_z1, "Mat_Fin_Red_GD1")
+        fy = y0 + 1.0 + i * ((y1 - y0 - 2.0) / max(n_w, 1))
+        b.add_box(x0 - 0.42, fy - 0.07, 4.28, x0 + 0.25, fy + 0.07, 6.25, "Mat_Fin_Red_GD1")
+    # Framing horizontal red-terracotta sill/rail bars on west fin band
+    b.add_box(x0 - 0.46, y0 + 0.8, 4.24, x0 + 0.25, y1 - 0.8, 4.42, "Mat_Fin_Red_GD1")
+    b.add_box(x0 - 0.46, y0 + 0.8, 6.12, x0 + 0.25, y1 - 0.8, 6.30, "Mat_Fin_Red_GD1")
     # East facade vertical red fins
-    for i in range(n_w + 1):
-        fy = y0 + 1.1 + i * ((y1 - y0 - 2.2) / max(n_w, 1))
+    n_e = int((y1 - y0 - 2.2) / fin_step)
+    for i in range(n_e + 1):
+        fy = y0 + 1.1 + i * ((y1 - y0 - 2.2) / max(n_e, 1))
         b.add_box(x1 - 0.25, fy - 0.08, fin_z0, x1 + 0.58, fy + 0.08, fin_z1, "Mat_Fin_Red_GD1")
 
-    # Horizontal cream spandrel & roof cornice framing the red fins + recessed roof deck
-    b.add_box(x0 - 0.35, y0 - 0.35, 5.05, x1 + 0.35, y1 + 0.35, 5.75, "Mat_Cream_Light")
+    # Roof cornice + recessed roof deck
     b.add_box(x0 - 0.45, y0 - 0.45, h - 0.85, x1 + 0.45, y1 + 0.45, h - 0.42, "Mat_Cream_Light")
     pt = 0.48
     b.add_box(x0 - 0.45, y0 - 0.45, h - 0.42, x1 + 0.45, y0 + pt, h, "Mat_Cream_Light")
@@ -883,14 +1042,7 @@ def build_building_GD1(materials: dict[str, Any], col: Any) -> Any:
     b.add_box(x0 - 0.45, y0 + pt, h - 0.42, x0 + pt, y1 - pt, h, "Mat_Cream_Light")
     b.add_box(x1 - pt, y0 + pt, h - 0.42, x1 + 0.45, y1 - pt, h, "Mat_Cream_Light")
     b.add_box(x0 + pt, y0 + pt, h - 0.42, x1 - pt, y1 - pt, h - 0.28, "Mat_Roof_Deck")
-    # Subtle terracotta cornice accent trim
     b.add_box(x0 - 0.48, y0 - 0.48, h - 0.26, x1 + 0.48, y1 + 0.48, h - 0.08, "Mat_Fin_Red_GD1")
-
-    # West entrance canopy, glazed lobby entry & broad granite steps facing main plaza
-    b.add_box(x0 - 0.05, -24.2, 0.95, x0 + 0.35, -19.8, 3.95, "Mat_Glass_Dark")
-    b.add_box(x0 - 2.1, -25.0, 4.15, x0 + 0.3, -19.0, 4.65, "Mat_Cream_Light")
-    b.add_box(x0 - 2.15, -25.05, 4.42, x0 - 2.02, -18.95, 4.65, "Mat_Fin_Red_GD1")
-    b.add_stairs(x0 - 2.2, x0 - 0.1, -24.6, -19.4, 0.0, 0.95, 5, "+X", "Mat_Paving_Light", "Mat_Steel_Brushed", rail_count=2)
     return b.finalize(col)
 
 
@@ -1275,39 +1427,6 @@ def build_cb_vault_canopy(materials: dict[str, Any], col: Any) -> Any:
     return b.finalize(col)
 
 
-def build_building_canteen(materials: dict[str, Any], col: Any) -> Any:
-    """Build 2-storey vintage yellow-cream Canteen with terracotta hip roof & verandah."""
-    s = cs.BUILDINGS_BY_ID["CANTEEN"]
-    b = MeshBatch(s.object_name, materials)
-    x0, y0, x1, y1 = s.x0, s.y0, s.x1, s.y1
-    eave_z = 6.2
-    ridge_h = s.height - eave_z
-
-    b.add_box(x0 - 0.15, y0 - 0.15, 0.0, x1 + 0.25, y1 + 0.15, 0.35, "Mat_Paving_Light")
-    # Main 2-storey volume recessed slightly on east side for open dining verandah
-    b.add_box(x0, y0, 0.35, x1 - 2.4, y1, eave_z, "Mat_Indochine_Yellow")
-    b.add_box(x0, y0, 3.25, x1, y1, eave_z, "Mat_Indochine_Yellow")
-
-    # East ground verandah colonnade opening to Inner C Courtyard
-    n_cols = 7
-    for i in range(n_cols + 1):
-        cy = y0 + 0.6 + (y1 - y0 - 1.2) * (i / float(n_cols))
-        b.add_box(x1 - 0.42, cy - 0.20, 0.35, x1 - 0.02, cy + 0.20, 3.30, "Mat_Cream_Light")
-    # Recessed openings & upper louvered windows
-    _add_window_ribbon_x(b, y0 + 1.6, y1 - 1.6, x1 - 2.4, 0.9, 2.9, +1.0, 2.4, "Mat_Glass_Dark", "Mat_Bronze_Frame")
-    _add_window_ribbon_x(b, y0 + 1.6, y1 - 1.6, x1, 3.9, 5.5, +1.0, 2.2, "Mat_Shutter_Dark", "Mat_Crisp_White", "Mat_Terracotta_Roof", 0.55)
-    _add_window_ribbon_y(b, x0 + 1.5, x1 - 1.5, y0, 3.9, 5.5, -1.0, 2.4, "Mat_Shutter_Dark", "Mat_Crisp_White")
-    # Pitched terracotta clay-tile hip roof
-    b.add_hip_roof(x0, y0, x1, y1, eave_z, ridge_h, overhang=1.05, mat_tile="Mat_Terracotta_Roof", mat_fascia="Mat_Bronze_Frame", eave_thick=0.18)
-
-    # Warm outdoor canteen dining tables tucked under verandah
-    for ty in (-9.0, -3.5, 2.0, 7.5):
-        b.add_box(x1 - 1.9, ty - 0.85, 0.72, x1 - 0.7, ty + 0.85, 0.78, "Mat_Wood_Teak")
-        b.add_box(x1 - 1.8, ty - 0.75, 0.35, x1 - 0.8, ty + 0.75, 0.72, "Mat_Bronze_Frame")
-
-    return b.finalize(col)
-
-
 def build_building_GD2(materials: dict[str, Any], col: Any) -> Any:
     """Build rear north-west Lecture Hall 2 (GD2) with stepped roof and covered connector to F."""
     s = cs.BUILDINGS_BY_ID["GD2"]
@@ -1328,7 +1447,7 @@ def build_building_GD2(materials: dict[str, Any], col: Any) -> Any:
         fx = x0 + 1.2 + (x1 - x0 - 2.4) * (i / float(n_fins))
         b.add_box(fx - 0.08, y0 - 0.45, 1.5, fx + 0.08, y0 + 0.20, h - 2.0, "Mat_Fin_Red_GD1")
 
-    # Covered breezeway connecting south face of GD2 (y=49.0) toward north face of F (clears F's north eaves at y=47.36)
+    # Covered breezeway connecting south face of GD2 (y=49.0) toward north face of F (clears F's north eaves at y=47.20)
     b.add_box(-55.5, 47.42, 0.0, -50.5, y0, 0.20, "Mat_Paving_Light")
     b.add_box(-55.8, 47.42, 3.45, -50.2, y0 + 0.2, 3.85, "Mat_Cream_Light")
     for cx in (-55.4, -50.6):
@@ -1348,7 +1467,7 @@ def build_site_and_roads(materials: dict[str, Any], col: Any) -> Any:
 
     # Clean thick architectural maquette base slab (strictly below street asphalt Z=-0.18)
     b.add_box(sx0, sy0, -1.60, sx1, sy1, -0.18, "Mat_Base_Surround")
-    # Main campus yard datum slab
+    # Main campus yard datum slab (extends cleanly behind Building F & GD2 to Y=61.5)
     b.add_box(-73.0, -43.0, -0.18, 74.0, 61.5, 0.00, "Mat_Paving_Courtyard")
 
     # 1. Nguyen Van Cu avenue (-Y street front) + granite curb + road markings + zebra crosswalk
@@ -1385,18 +1504,21 @@ def build_site_and_roads(materials: dict[str, Any], col: Any) -> Any:
     b.add_box(8.88, -43.0, 0.00, 9.15, -18.5, 0.062, "Mat_Granite_Dark")
     # Ceremonial Flagpole Entry Apron just INSIDE B–A Courtyard mouth (clear of cross road Y=-18.5..-11.2!)
     b.add_box(-3.2, -11.2, 0.00, 13.2, -4.2, 0.048, "Mat_Paving_Light")
-    # Left ATM & Side Pedestrian Path (-X, beside Building I toward Canteen; no parking drive)
-    b.add_box(-56.5, -43.0, 0.00, -49.0, -14.0, 0.048, "Mat_Paving_Light")
+    # Left ATM & Side Pedestrian Path (-X, beside Building I toward open left courtyard & Building H)
+    b.add_box(-56.5, -43.0, 0.00, -49.0, -18.5, 0.048, "Mat_Paving_Light")
     # Front Building I grand forecourt paving
     b.add_box(-49.0, -43.0, 0.00, -7.0, -36.0, 0.048, "Mat_Paving_Light")
-    # Front GD1 & Info Office forecourt walkway (cleanly left of Right Parking Drive X=45.8)
+    # Clear flat ground-level approach plaza right up to GD1's west doors & Info Office (NO stairs!)
     b.add_box(15.0, -43.0, 0.00, 45.6, -30.0, 0.045, "Mat_Paving_Light")
+    b.add_box(15.0, -30.0, 0.00, 20.25, -18.5, 0.045, "Mat_Paving_Light")
     # Front IT Center pedestrian apron (right of Right Parking Drive X=54.0)
     b.add_box(54.2, -43.0, 0.00, 69.5, -36.0, 0.045, "Mat_Paving_Light")
-    # Inner C Courtyard pedestrian promenade & cross paths (split cleanly at X=-45.5/-40.5 -> zero coplanar overlap!)
-    b.add_box(-45.5, -11.5, 0.00, -40.5, 36.0, 0.055, "Mat_Paving_Light")
+    # Open left courtyard / Inner C pedestrian promenade & cross paths (split cleanly -> zero coplanar overlap!)
+    b.add_box(-45.5, -11.2, 0.00, -40.5, 36.0, 0.055, "Mat_Paving_Light")
     b.add_box(-50.0, 12.8, 0.00, -45.5, 17.8, 0.055, "Mat_Paving_Light")
     b.add_box(-40.5, 12.8, 0.00, -36.0, 17.8, 0.055, "Mat_Paving_Light")
+    # Open paved terrace across vacated front-left space south of Building H (no invented blocks)
+    b.add_box(-64.0, -11.2, 0.00, -50.0, 17.8, 0.042, "Mat_Paving_Light")
     # B–A Courtyard perimeter tiled walkways
     b.add_box(-5.0, -11.0, 0.00, -3.2, 36.0, 0.055, "Mat_Paving_Light")
     b.add_box(13.2, -11.0, 0.00, 15.0, 36.0, 0.055, "Mat_Paving_Light")
@@ -1410,6 +1532,9 @@ def build_site_and_roads(materials: dict[str, Any], col: Any) -> Any:
     # Front-right GD1 garden bed (cleanly left of Info Office X=37.5)
     b.add_box(19.5, -40.2, 0.00, 35.8, -34.2, 0.25, "Mat_Paving_Light")
     b.add_box(19.8, -39.9, 0.12, 35.5, -34.5, 0.27, "Mat_Soil_Grass")
+    # Open landscaped green lawn island in the vacated front-left plot south of Building H (Canteen removed)
+    b.add_box(-61.5, -8.5, 0.042, -53.5, 12.5, 0.22, "Mat_Paving_Light")
+    b.add_box(-61.1, -8.1, 0.12, -53.9, 12.1, 0.25, "Mat_Soil_Grass")
     # Inner C Courtyard lush lawn beds on both sides of the central stone walkway
     for gy0, gy1 in ((-8.5, 11.2), (19.2, 33.0)):
         b.add_box(-49.2, gy0, 0.00, -45.9, gy1, 0.20, "Mat_Brick_Planter")
@@ -1432,11 +1557,11 @@ def build_gates_and_fence(materials: dict[str, Any], col: Any) -> Any:
     b = MeshBatch("Perimeter_Fence_and_Gates", materials)
     y_f = -43.0
 
-    # Front street fence segments (openings: Left ATM -53, Open-top Main Gate 227 -3.9..13.6, Right Parking Gate +50)
+    # Front street fence segments (openings: Left ATM -53, Main Gate 227 -1.3..17.0 with clear bay 0.8..9.2, Right Parking Gate +50)
     fence_spans = [
         (-72.0, -56.0),
-        (-50.0, -3.9),
-        (13.6, 45.8),
+        (-50.0, -1.3),
+        (17.0, 45.8),
         (54.2, 72.0),
     ]
     for fx0, fx1 in fence_spans:
@@ -1457,22 +1582,22 @@ def build_gates_and_fence(materials: dict[str, Any], col: Any) -> Any:
             rx = fx0 + (fx1 - fx0) * (i / float(n_pickets))
             b.add_box(rx - 0.02, y_f - 0.02, 0.92, rx + 0.02, y_f + 0.02, 2.24, "Mat_Bronze_Frame")
 
-    # Side & rear perimeter boundary walls (neat clean enclosure)
+    # Side & rear perimeter boundary walls (neat clean enclosure aligned to Y=61.5 behind Building F & GD2)
     b.add_box(-72.2, -43.0, 0.0, -71.8, 61.5, 2.4, "Mat_Cream_Light")
     b.add_box(71.8, -43.0, 0.0, 72.2, 61.5, 2.4, "Mat_Cream_Light")
-    b.add_box(-72.2, 61.2, 0.0, 72.2, 61.6, 2.4, "Mat_Cream_Light")
+    b.add_box(-72.2, 61.1, 0.0, 72.2, 61.5, 2.4, "Mat_Cream_Light")
 
     # 1. Iconic MAIN GATE 227 NGUYEN VAN CU (vid0.jpg / 20261225_165435.mp4 00:04):
-    # Open sky above entrance (NO overhead spanning roof!), white left pillar with readable 3D '227',
-    # dark wrought-iron open gate leaves, center-right white pier, and right blue HCMUS monument wall!
-    # Left white masonry gate pillar with real 3D mesh lettering '227'
-    b.add_box(-3.8, y_f - 0.65, 0.0, -1.8, y_f + 0.65, 3.65, "Mat_Crisp_White")
-    b.add_box(-3.92, y_f - 0.74, 3.65, -1.68, y_f + 0.74, 3.86, "Mat_Paving_Light")
-    b.add_block_text("227", (-2.8, y_f - 0.65, 2.70), "-Y", char_size=0.46, char_step=0.48, depth=0.09, mat="Mat_HCMUS_Blue")
-    b.add_box(-3.45, y_f - 0.70, 2.26, -2.15, y_f - 0.64, 2.33, "Mat_HCMUS_Blue")
+    # Open sky above entrance (NO overhead spanning roof!), wide 8.4 m unobstructed opening X=0.8..9.2
+    # centered at X=5.0 aligned with crosswalk & Main Gate Promenade (X=1.0..9.0)!
+    # Left white masonry gate pillar (X=-1.2..+0.8) with readable 3D mesh lettering '227'
+    b.add_box(-1.2, y_f - 0.65, 0.0, 0.8, y_f + 0.65, 3.65, "Mat_Crisp_White")
+    b.add_box(-1.32, y_f - 0.74, 3.65, 0.92, y_f + 0.74, 3.86, "Mat_Paving_Light")
+    b.add_block_text("227", (-0.2, y_f - 0.65, 2.70), "-Y", char_size=0.46, char_step=0.48, depth=0.09, mat="Mat_HCMUS_Blue")
+    b.add_box(-0.85, y_f - 0.70, 2.26, 0.45, y_f - 0.64, 2.33, "Mat_HCMUS_Blue")
 
-    # Dark wrought-iron open gate leaves swung inward on both sides of the open-sky entrance (-1.8..+5.4)
-    for gx_leaf in (-1.65, 5.25):
+    # Dark wrought-iron open gate leaves swung inward cleanly along the outer edges (X=0.92 & X=9.08 -> X=1..9 clear!)
+    for gx_leaf in (0.92, 9.08):
         b.add_box(gx_leaf - 0.07, y_f + 0.45, 0.15, gx_leaf + 0.07, y_f + 3.45, 0.27, "Mat_Bronze_Frame")
         b.add_box(gx_leaf - 0.07, y_f + 0.45, 2.32, gx_leaf + 0.07, y_f + 3.45, 2.46, "Mat_Bronze_Frame")
         b.add_box(gx_leaf - 0.07, y_f + 0.45, 1.25, gx_leaf + 0.07, y_f + 3.45, 1.35, "Mat_Bronze_Frame")
@@ -1480,30 +1605,52 @@ def build_gates_and_fence(materials: dict[str, Any], col: Any) -> Any:
             py_bar = y_f + 0.55 + k * 0.28
             b.add_box(gx_leaf - 0.03, py_bar - 0.025, 0.25, gx_leaf + 0.03, py_bar + 0.025, 2.52, "Mat_Bronze_Frame")
 
-    # Intermediate white masonry gate pier (right edge of open driveway bay, matching vid0.jpg)
-    b.add_box(5.4, y_f - 0.58, 0.0, 6.8, y_f + 0.58, 3.55, "Mat_Crisp_White")
-    b.add_box(5.30, y_f - 0.66, 3.55, 6.90, y_f + 0.66, 3.74, "Mat_Paving_Light")
+    # Intermediate white masonry gate pier (right edge of unobstructed 8.4 m bay, X=9.2..10.5)
+    b.add_box(9.2, y_f - 0.58, 0.0, 10.5, y_f + 0.58, 3.55, "Mat_Crisp_White")
+    b.add_box(9.10, y_f - 0.66, 3.55, 10.60, y_f + 0.66, 3.74, "Mat_Paving_Light")
 
-    # Right iconic white-and-blue HCMUS monument sign wall (X = +7.4..+13.4, open pedestrian gap 6.8..7.4)
-    b.add_box(7.4, y_f - 0.55, 0.0, 13.4, y_f + 0.55, 1.48, "Mat_Crisp_White")
-    b.add_box(7.4, y_f - 0.55, 1.48, 7.62, y_f + 0.55, 3.74, "Mat_Crisp_White")
-    b.add_box(13.18, y_f - 0.55, 1.48, 13.4, y_f + 0.55, 3.74, "Mat_Crisp_White")
-    b.add_box(7.62, y_f - 0.42, 1.48, 13.18, y_f + 0.55, 3.74, "Mat_Crisp_White")
+    # Right iconic white-and-blue HCMUS monument sign wall (X=10.8..16.8, completely clear of X=1..9 promenade!)
+    b.add_box(10.8, y_f - 0.55, 0.0, 16.8, y_f + 0.55, 1.48, "Mat_Crisp_White")
+    b.add_box(10.8, y_f - 0.55, 1.48, 11.02, y_f + 0.55, 3.74, "Mat_Crisp_White")
+    b.add_box(16.58, y_f - 0.55, 1.48, 16.8, y_f + 0.55, 3.74, "Mat_Crisp_White")
+    b.add_box(11.02, y_f - 0.42, 1.48, 16.58, y_f + 0.55, 3.74, "Mat_Crisp_White")
     # Bold royal HCMUS blue sign face + crisp white cornice + blue crown stripe
-    b.add_box(7.62, y_f - 0.60, 1.48, 13.18, y_f - 0.42, 3.74, "Mat_HCMUS_Blue")
-    b.add_box(7.32, y_f - 0.64, 3.74, 13.48, y_f + 0.62, 3.96, "Mat_Crisp_White")
-    b.add_box(7.36, y_f - 0.66, 3.96, 13.44, y_f + 0.60, 4.15, "Mat_HCMUS_Blue")
-    # HCMUS circular crest badge on left of blue sign panel + readable 3D white mesh lettering 'HCMUS'
-    b.add_oriented_box((8.65, y_f - 0.63, 2.68), (0.96, 0.06, 0.96), (0.0, 45.0, 0.0), "Mat_Crisp_White")
-    b.add_oriented_box((8.65, y_f - 0.66, 2.68), (0.72, 0.05, 0.72), (0.0, 45.0, 0.0), "Mat_HCMUS_Blue")
-    b.add_box(8.56, y_f - 0.70, 2.40, 8.74, y_f - 0.64, 2.96, "Mat_Crisp_White")
-    b.add_block_text("HCMUS", (11.15, y_f - 0.60, 2.86), "-Y", char_size=0.60, char_step=0.68, depth=0.10, mat="Mat_Crisp_White")
-    b.add_box(9.65, y_f - 0.66, 2.14, 12.65, y_f - 0.60, 2.24, "Mat_Crisp_White")
+    b.add_box(11.02, y_f - 0.60, 1.48, 16.58, y_f - 0.42, 3.74, "Mat_HCMUS_Blue")
+    b.add_box(10.72, y_f - 0.64, 3.74, 16.88, y_f + 0.62, 3.96, "Mat_Crisp_White")
+    b.add_box(10.76, y_f - 0.66, 3.96, 16.84, y_f + 0.60, 4.15, "Mat_HCMUS_Blue")
+    # Official HCMUS gate logo (hcmus-gate-logo.png, 206x65) converted from alpha runs to crisp
+    # white front-facing planar quads inside the same gate mesh batch (aspect ratio preserved!)
+    logo_path = SCRIPT_DIR / cs.GATE_LOGO_FILENAME
+    logo_px_w, logo_px_h, alpha_runs = load_logo_alpha_runs(logo_path)
+    logo_cx = 13.80
+    logo_cz = 2.61
+    max_w, max_h = 5.10, 1.85
+    aspect = logo_px_w / float(logo_px_h)
+    if max_w / max_h > aspect:
+        logo_h = max_h
+        logo_w = logo_h * aspect
+    else:
+        logo_w = max_w
+        logo_h = logo_w / aspect
+    lx0 = logo_cx - 0.5 * logo_w
+    lz0 = logo_cz - 0.5 * logo_h
+    pw_m = logo_w / float(logo_px_w)
+    ph_m = logo_h / float(logo_px_h)
+    y_logo = y_f - 0.625
+    for row, rx0, rx1 in alpha_runs:
+        b.add_front_y_quad(
+            lx0 + rx0 * pw_m,
+            lx0 + rx1 * pw_m,
+            y_logo,
+            lz0 + row * ph_m,
+            lz0 + (row + 1) * ph_m,
+            "Mat_Crisp_White",
+        )
 
-    # Compact white-and-glass security guard house tucked behind right monument wall
-    b.add_box(10.2, y_f + 0.85, 0.0, 12.8, y_f + 3.05, 2.85, "Mat_Crisp_White")
-    b.add_box(10.12, y_f + 1.15, 1.15, 12.88, y_f + 2.75, 2.25, "Mat_Glass_Dark")
-    b.add_box(10.0, y_f + 0.65, 2.85, 13.0, y_f + 3.25, 3.05, "Mat_HCMUS_Blue")
+    # Compact white-and-glass security guard house tucked behind right monument wall (clear of tree row X=12.2)
+    b.add_box(13.8, y_f + 0.85, 0.0, 16.4, y_f + 3.05, 2.85, "Mat_Crisp_White")
+    b.add_box(13.72, y_f + 1.15, 1.15, 16.48, y_f + 2.75, 2.25, "Mat_Glass_Dark")
+    b.add_box(13.6, y_f + 0.65, 2.85, 16.6, y_f + 3.25, 3.05, "Mat_HCMUS_Blue")
 
     # 2. RIGHT PARKING GATE (+X, CỔNG VÀO BÃI GIỮ XE between GD1/Info and IT Center, X = +50.0)
     g_park = next(g for g in cs.GATES if g.id == "GATE_PARKING")
@@ -1690,8 +1837,8 @@ def build_benches_and_street_props(materials: dict[str, Any], col: Any) -> list[
     b_props = MeshBatch("Campus_Signage_and_StreetFurniture", materials)
     # Street lamps along Nguyen Van Cu sidewalk (clear of Gate 227 pillars/HCMUS wall, Right Parking Gate +50, and Left ATM -53)
     lamp_coords = [
-        (-66.0, -47.4), (-44.0, -47.4), (-22.0, -47.4), (-5.2, -47.4),
-        (15.2, -47.4), (31.0, -47.4), (44.0, -47.4), (56.5, -47.4), (69.0, -47.4),
+        (-66.0, -47.4), (-44.0, -47.4), (-22.0, -47.4), (-3.2, -47.4),
+        (18.6, -47.4), (31.0, -47.4), (44.0, -47.4), (56.5, -47.4), (69.0, -47.4),
         (0.6, -34.0), (0.6, -21.0), (9.4, -34.0), (9.4, -21.0),
     ]
     for lx, ly in lamp_coords:
@@ -1706,8 +1853,8 @@ def build_benches_and_street_props(materials: dict[str, Any], col: Any) -> list[
     b_props.add_box(-4.65, -12.48, 1.05, -2.75, -12.32, 2.15, "Mat_Crisp_White")
     b_props.add_box(-4.55, -12.52, 1.92, -2.85, -12.46, 2.10, "Mat_HCMUS_Blue")
 
-    # Sleek pedestrian bollards framing the Main Gate Promenade entrance (clear of open gate leaves)
-    for bx in (0.4, 9.6):
+    # Sleek pedestrian bollards flanking the Main Gate Promenade entrance (clear of X=1..9 corridor & open gate leaves)
+    for bx in (0.6, 9.4):
         b_props.add_cylinder(bx, -39.2, 0.0, 0.85, 0.09, 0.08, 8, "Mat_Steel_Brushed", smooth=True)
 
     obj_props = b_props.finalize(col)
@@ -1978,16 +2125,21 @@ def render_previews(
     smoke: bool = False,
     samples_override: int | None = None,
 ) -> list[Path]:
-    """Render polished perspective 3/4 overview and orthographic top-view PNGs."""
+    """Render polished perspective 3/4 overview (16:9) and orthographic top-view (1600x1200 4:3) PNGs."""
     abs_out_dir = output_dir.expanduser().resolve()
     rendered: list[Path] = []
     for spec in cs.CAMERAS:
         if not spec.output_filename:
             continue
-        scene.camera = cameras[spec.name]
+        cam_obj = cameras[spec.name]
+        scene.camera = cam_obj
+        orig_ortho_scale = getattr(cam_obj.data, "ortho_scale", None)
+        if spec.camera_type == "ORTHO" and spec.render_ortho_scale is not None:
+            cam_obj.data.ortho_scale = spec.render_ortho_scale
+
         if smoke:
             scene.render.resolution_x = 480
-            scene.render.resolution_y = 270
+            scene.render.resolution_y = 270 if spec.name == "Cam_Overview_34" else 360
             samples = samples_override or 8
         else:
             scene.render.resolution_x = spec.render_width
@@ -1998,16 +2150,74 @@ def render_previews(
         configure_cycles_cpu(scene, samples=samples)
         out_path = (abs_out_dir / spec.output_filename).resolve()
         scene.render.filepath = str(out_path)
-        bpy.ops.render.render(write_still=True)
+        try:
+            bpy.ops.render.render(write_still=True)
+        finally:
+            if spec.camera_type == "ORTHO" and orig_ortho_scale is not None:
+                cam_obj.data.ortho_scale = orig_ortho_scale
         rendered.append(out_path)
 
-    # Restore overview camera as default active camera
+    # Restore overview camera and 1920x1080 default scene resolution
     scene.camera = cameras["Cam_Overview_34"]
+    scene.render.resolution_x = 1920
+    scene.render.resolution_y = 1080
+    return rendered
+
+
+def render_qa_closeups(
+    scene: Any,
+    output_dir: Path,
+    *,
+    smoke: bool = False,
+    samples_override: int | None = None,
+) -> list[Path]:
+    """Render optional visual QA close-ups (Gate 227 & GD1 West) using temporary cameras that are deleted afterward."""
+    abs_out_dir = output_dir.expanduser().resolve()
+    abs_out_dir.mkdir(parents=True, exist_ok=True)
+    orig_cam = scene.camera
+    orig_rx, orig_ry = scene.render.resolution_x, scene.render.resolution_y
+    rendered: list[Path] = []
+    temp_objs: list[Any] = []
+    temp_datas: list[Any] = []
+    try:
+        for spec in cs.QA_CLOSEUP_CAMERAS:
+            cam_data = bpy.data.cameras.new(name=spec.name)
+            cam_data.type = spec.camera_type
+            cam_data.lens = spec.lens_mm
+            cam_data.clip_start = 0.2
+            cam_data.clip_end = 1000.0
+            cam_data.sensor_width = 36.0
+            cam_obj = bpy.data.objects.new(name=spec.name, object_data=cam_data)
+            cam_obj.location = Vector(spec.location)
+            direction = Vector(spec.target) - Vector(spec.location)
+            cam_obj.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+            scene.collection.objects.link(cam_obj)
+            temp_objs.append(cam_obj)
+            temp_datas.append(cam_data)
+
+            scene.camera = cam_obj
+            scene.render.resolution_x = 640 if smoke else spec.render_width
+            scene.render.resolution_y = 360 if smoke else spec.render_height
+            scene.render.resolution_percentage = 100
+            configure_cycles_cpu(scene, samples=samples_override or (12 if smoke else 36))
+            out_path = (abs_out_dir / str(spec.output_filename)).resolve()
+            scene.render.filepath = str(out_path)
+            bpy.ops.render.render(write_still=True)
+            rendered.append(out_path)
+    finally:
+        scene.camera = orig_cam
+        scene.render.resolution_x = orig_rx
+        scene.render.resolution_y = orig_ry
+        for obj in temp_objs:
+            bpy.data.objects.remove(obj, do_unlink=True)
+        for data in temp_datas:
+            if data.users == 0:
+                bpy.data.cameras.remove(data)
     return rendered
 
 
 def validate_glb_artifact(glb_path: Path) -> tuple[list[str], dict[str, Any]]:
-    """Parse binary glTF 2.0 container directly to verify structure, nodes, and top-view frustum."""
+    """Parse binary glTF 2.0 container directly to verify drawable geometry, nodes, and top-view frustum."""
     errors: list[str] = []
     info: dict[str, Any] = {}
     if not glb_path.is_file():
@@ -2033,6 +2243,7 @@ def validate_glb_artifact(glb_path: Path) -> tuple[list[str], dict[str, Any]]:
         return [f"Corrupt GLB JSON chunk: {exc}"], info
 
     bin_offset = 20 + chunk0_len
+    bin_len = 0
     has_bin = False
     if bin_offset + 8 <= len(raw):
         bin_len, bin_type = struct.unpack_from("<I4s", raw, bin_offset)
@@ -2044,19 +2255,82 @@ def validate_glb_artifact(glb_path: Path) -> tuple[list[str], dict[str, Any]]:
     nodes = gltf.get("nodes", [])
     materials = gltf.get("materials", [])
     cameras = gltf.get("cameras", [])
+    buffers = gltf.get("buffers", [])
+    buffer_views = gltf.get("bufferViews", [])
+    accessors = gltf.get("accessors", [])
+
     info["meshes_count"] = len(meshes)
     info["nodes_count"] = len(nodes)
     info["materials_count"] = len(materials)
     info["cameras_count"] = len(cameras)
-    if not meshes or not materials:
-        errors.append(f"GLB missing meshes ({len(meshes)}) or materials ({len(materials)})")
+    info["accessors_count"] = len(accessors)
 
-    node_names = {n.get("name") for n in nodes if isinstance(n, dict)}
-    missing_nodes = [b.object_name for b in cs.BUILDINGS if b.object_name not in node_names]
+    if not meshes or not materials or not buffers or not buffer_views or not accessors:
+        errors.append(
+            f"GLB missing core geometry tables (meshes={len(meshes)}, materials={len(materials)}, "
+            f"buffers={len(buffers)}, bufferViews={len(buffer_views)}, accessors={len(accessors)})"
+        )
+    elif has_bin and int(buffers[0].get("byteLength", 0)) > bin_len:
+        errors.append(f"GLB buffer byteLength {buffers[0].get('byteLength')} exceeds BIN chunk {bin_len}")
+
+    def _mesh_is_drawable(mesh_idx: Any) -> bool:
+        if not isinstance(mesh_idx, int) or not (0 <= mesh_idx < len(meshes)):
+            return False
+        mesh_def = meshes[mesh_idx]
+        if not isinstance(mesh_def, dict):
+            return False
+        prims = mesh_def.get("primitives")
+        if not isinstance(prims, list) or not prims:
+            return False
+        for prim in prims:
+            if not isinstance(prim, dict):
+                continue
+            attrs = prim.get("attributes")
+            if not isinstance(attrs, dict) or "POSITION" not in attrs:
+                continue
+            pos_idx = attrs["POSITION"]
+            if not isinstance(pos_idx, int) or not (0 <= pos_idx < len(accessors)):
+                continue
+            acc = accessors[pos_idx]
+            if not isinstance(acc, dict):
+                continue
+            if acc.get("type") != "VEC3" or int(acc.get("count", 0)) < 8:
+                continue
+            bv_idx = acc.get("bufferView")
+            if not isinstance(bv_idx, int) or not (0 <= bv_idx < len(buffer_views)):
+                continue
+            bv = buffer_views[bv_idx]
+            bv_end = int(bv.get("byteOffset", 0)) + int(bv.get("byteLength", 0))
+            if int(bv.get("byteLength", 0)) > 0 and (not has_bin or bv_end <= bin_len):
+                return True
+        return False
+
+    node_by_name = {n.get("name"): n for n in nodes if isinstance(n, dict) and n.get("name")}
+    required_drawable_nodes = (
+        [b.object_name for b in cs.BUILDINGS]
+        + [
+            cs.CB_VAULT_CANOPY["object_name"],
+            "Ground_Campus_Base",
+            "Perimeter_Fence_and_Gates",
+            "Landmark_Flagpole",
+        ]
+    )
+    missing_nodes = [name for name in required_drawable_nodes if name not in node_by_name]
     if missing_nodes:
-        errors.append(f"GLB missing building nodes: {missing_nodes}")
+        errors.append(f"GLB missing required scene nodes: {missing_nodes}")
 
-    # Verify exported Cam_TopView_Plan orthographic frustum covers Nguyen Van Cu (-58.5) and rear GD2 (+59.0)
+    non_drawable = [
+        name
+        for name in required_drawable_nodes
+        if name in node_by_name and not _mesh_is_drawable(node_by_name[name].get("mesh"))
+    ]
+    if non_drawable:
+        errors.append(f"GLB nodes lack valid drawable mesh primitives/POSITION accessors: {non_drawable}")
+
+    if len(cameras) != len(cs.CAMERAS):
+        errors.append(f"GLB expected exactly {len(cs.CAMERAS)} cameras, found {len(cameras)}")
+
+    # Verify exported Cam_TopView_Plan orthographic frustum covers Nguyen Van Cu (-58.5) through rear GD2 (+59.0)
     top_cam_idx = next(
         (i for i, c in enumerate(cameras) if isinstance(c, dict) and c.get("name") == "Cam_TopView_Plan"),
         None,
@@ -2108,7 +2382,7 @@ def validate_png_artifact(
     min_width: int = 320,
     min_height: int = 180,
 ) -> tuple[list[str], dict[str, int]]:
-    """Validate PNG signature, IHDR dimensions, and IDAT/IEND chunk structure using stdlib only."""
+    """Validate PNG signature, IHDR metadata, chunk CRC-32s, and zlib IDAT scanline decode using stdlib only."""
     errors: list[str] = []
     info: dict[str, int] = {}
     if not png_path.is_file():
@@ -2121,31 +2395,67 @@ def validate_png_artifact(
     ihdr_len, ihdr_type = struct.unpack_from(">I4s", raw, 8)
     if ihdr_type != b"IHDR" or ihdr_len != 13:
         return [f"Invalid PNG IHDR chunk: {png_path}"], info
-    width, height, bit_depth, color_type = struct.unpack_from(">IIBB", raw, 16)
+    width, height, bit_depth, color_type, compression, filter_method, interlace = struct.unpack_from(">IIBBBBB", raw, 16)
     info["width"] = width
     info["height"] = height
     if width < min_width or height < min_height:
         errors.append(f"PNG {png_path.name} resolution {width}x{height} below minimum {min_width}x{min_height}")
     if bit_depth not in (1, 2, 4, 8, 16) or color_type not in (0, 2, 3, 4, 6):
         errors.append(f"PNG {png_path.name} invalid bit_depth={bit_depth} or color_type={color_type}")
+    if compression != 0 or filter_method != 0 or interlace not in (0, 1):
+        errors.append(f"PNG {png_path.name} invalid header flags ({compression}, {filter_method}, {interlace})")
 
     pos = 8
-    has_idat = False
+    idat_chunks: list[bytes] = []
     has_iend = False
     while pos + 12 <= len(raw):
         clen, ctype = struct.unpack_from(">I4s", raw, pos)
-        end_pos = pos + 12 + clen
-        if end_pos > len(raw):
+        data_start = pos + 8
+        data_end = data_start + clen
+        crc_end = data_end + 4
+        if crc_end > len(raw):
             errors.append(f"PNG {png_path.name} truncated chunk {ctype!r}")
             break
-        if ctype == b"IDAT" and clen > 0:
-            has_idat = True
+        chunk_data = raw[data_start:data_end]
+        stored_crc = struct.unpack_from(">I", raw, data_end)[0]
+        calc_crc = zlib.crc32(ctype + chunk_data) & 0xFFFFFFFF
+        if stored_crc != calc_crc:
+            errors.append(
+                f"PNG {png_path.name} CRC mismatch in {ctype!r} (stored=0x{stored_crc:08x}, calc=0x{calc_crc:08x})"
+            )
+        if ctype == b"IDAT":
+            idat_chunks.append(chunk_data)
         elif ctype == b"IEND":
             has_iend = True
             break
-        pos = end_pos
-    if not has_idat or not has_iend:
-        errors.append(f"PNG {png_path.name} missing IDAT ({has_idat}) or IEND ({has_iend})")
+        pos = crc_end
+
+    if not idat_chunks or not has_iend:
+        errors.append(f"PNG {png_path.name} missing IDAT ({bool(idat_chunks)}) or IEND ({has_iend})")
+        return errors, info
+
+    try:
+        decompressed = zlib.decompress(b"".join(idat_chunks))
+    except zlib.error as exc:
+        errors.append(f"PNG {png_path.name} corrupt IDAT zlib stream: {exc}")
+        return errors, info
+
+    channels_map = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+    channels = channels_map.get(color_type, 0)
+    if interlace == 0 and channels > 0 and width > 0 and height > 0:
+        row_bytes = (width * channels * bit_depth + 7) // 8
+        stride = 1 + row_bytes
+        expected_len = height * stride
+        if len(decompressed) != expected_len:
+            errors.append(
+                f"PNG {png_path.name} decoded byte length {len(decompressed)} != expected {expected_len}"
+            )
+        else:
+            bad_filter = next((r for r in range(height) if decompressed[r * stride] > 4), None)
+            if bad_filter is not None:
+                errors.append(f"PNG {png_path.name} invalid scanline filter byte at row {bad_filter}")
+    elif not decompressed:
+        errors.append(f"PNG {png_path.name} empty decompressed IDAT payload")
 
     return errors, info
 
@@ -2227,13 +2537,17 @@ def verify_reopened_blend(blend_path: Path, output_dir: Path, expect_previews: b
         if bz1 < spec.height - 0.5:
             errors.append(f"{spec.object_name} max Z {bz1:.2f} below spec height {spec.height:.2f}")
 
-    if {"I", "GD1", "IT", "F", "GD2"}.issubset(b_bounds):
+    if {"I", "GD1", "IT", "F", "GD2", "H", "C", "B", "A", "E"}.issubset(b_bounds):
         if not (b_bounds["I"][3] < b_bounds["GD1"][0] < b_bounds["IT"][0]):
             errors.append("Reopened front building X-order I < GD1 < IT violated")
-        if b_bounds["I"][5] <= max(b_bounds[k][5] for k in ("GD1", "IT", "F", "GD2")):
+        if b_bounds["I"][5] <= max(b_bounds[k][5] for k in ("GD1", "IT", "F", "GD2", "H")):
             errors.append("Reopened Building_I is not tallest landmark")
+        if any(b_bounds[k][4] > b_bounds["F"][4] for k in ("H", "C", "B", "A", "E")):
+            errors.append("Reopened Building_F does not sit behind H/C/B/A/E (+Y)")
         if b_bounds["GD2"][1] <= b_bounds["F"][4]:
             errors.append("Reopened Building_GD2 is not behind Building_F (+Y)")
+    if "Building_Canteen" in present_objs:
+        errors.append("Removed building still present in scene: Building_Canteen")
 
     if "Landmark_Flagpole" in present_objs:
         fx0, fy0, _, fx1, fy1, _ = _world_bounds(present_objs["Landmark_Flagpole"])
@@ -2241,9 +2555,12 @@ def verify_reopened_blend(blend_path: Path, output_dir: Path, expect_previews: b
             errors.append(f"Reopened Landmark_Flagpole overlaps cross-campus road (y_min={fy0:.2f} < -11.2)")
 
     expected_cams = [c.name for c in cs.CAMERAS]
+    scene_cams = [o.name for o in bpy.data.objects if o.type == "CAMERA"]
     missing_cams = [c for c in expected_cams if c not in present_objs or present_objs[c].type != "CAMERA"]
     if missing_cams:
         errors.append(f"Missing cameras: {missing_cams}")
+    if len(scene_cams) != len(expected_cams):
+        errors.append(f"Expected exactly {len(expected_cams)} cameras in blend, found {len(scene_cams)}: {scene_cams}")
 
     # Verify saved default 3D viewport is Solid + Material colors + framed on whole campus + overlays off
     framed_viewports = 0
@@ -2311,8 +2628,16 @@ def verify_reopened_blend(blend_path: Path, output_dir: Path, expect_previews: b
     }
 
 
-def build_entire_campus(output_dir: Path, *, smoke: bool = False, skip_render: bool = False, samples: int | None = None, verify_reopen: bool = True) -> dict[str, Any]:
-    """Build full HCMUS NVC scene, save ``Campus.blend``, export ``Campus.glb``, and render previews."""
+def build_entire_campus(
+    output_dir: Path,
+    *,
+    smoke: bool = False,
+    skip_render: bool = False,
+    samples: int | None = None,
+    verify_reopen: bool = True,
+    render_qa: bool = False,
+) -> dict[str, Any]:
+    """Build full 11-building HCMUS NVC scene, save ``Campus.blend``, export ``Campus.glb``, and render previews."""
     if _BPY_IMPORT_ERROR is not None:
         raise RuntimeError(f"build_campus.py must be executed inside Blender 5.3: {_BPY_IMPORT_ERROR}")
 
@@ -2338,17 +2663,16 @@ def build_entire_campus(output_dir: Path, *, smoke: bool = False, skip_render: b
     build_building_info(materials, cols["01_Buildings_Front"])
     build_building_it_center(materials, cols["01_Buildings_Front"])
 
-    # 02 Core & Rear Buildings
+    # 02 Core & Rear Buildings (11 buildings total: CANTEEN removed per user update; GD2/C/H retained)
     b = cs.BUILDINGS_BY_ID
     build_corridor_academic_building(b["F"], materials, cols["02_Buildings_Core"], "-Y", has_f_central_portal=True, badge_letter="F")
+    build_building_GD2(materials, cols["02_Buildings_Core"])
     build_corridor_academic_building(b["B"], materials, cols["02_Buildings_Core"], "+X", has_corridor_flags=True, badge_letter="B")
     build_corridor_academic_building(b["C"], materials, cols["02_Buildings_Core"], "+X", has_south_glass_stair=True, badge_letter="C")
     build_cb_vault_canopy(materials, cols["02_Buildings_Core"])
     build_building_A(materials, cols["02_Buildings_Core"])
     build_corridor_academic_building(b["E"], materials, cols["02_Buildings_Core"], "-X", has_west_glass_stair=True, badge_letter="E")
     build_corridor_academic_building(b["H"], materials, cols["02_Buildings_Core"], "+X", badge_letter="H")
-    build_building_canteen(materials, cols["02_Buildings_Core"])
-    build_building_GD2(materials, cols["02_Buildings_Core"])
 
     # 03 Landscape & Trees
     build_tree_groups(materials, cols["03_Landscape_and_Trees"])
@@ -2357,7 +2681,7 @@ def build_entire_campus(output_dir: Path, *, smoke: bool = False, skip_render: b
     build_flagpole(materials, cols["04_Street_and_Campus_Props"])
     build_benches_and_street_props(materials, cols["04_Street_and_Campus_Props"])
 
-    # 05 Daylight Lighting & Cameras
+    # 05 Daylight Lighting & Cameras (strictly 5 exported cameras)
     setup_lighting_and_world(scene, cols["05_Lighting_and_Cameras"])
     cameras = setup_cameras(scene, cols["05_Lighting_and_Cameras"])
 
@@ -2377,9 +2701,11 @@ def build_entire_campus(output_dir: Path, *, smoke: bool = False, skip_render: b
     glb_path = (abs_out_dir / "Campus.glb").resolve()
     export_glb(glb_path)
 
-    # Render art-directed perspective 3/4 overview & orthographic top view
+    # Render art-directed perspective 3/4 overview & orthographic top view (1600x1200)
     if not skip_render:
         render_previews(scene, cameras, abs_out_dir, smoke=smoke, samples_override=samples)
+        if render_qa:
+            render_qa_closeups(scene, abs_out_dir, smoke=smoke, samples_override=samples)
 
     # Reopen saved Campus.blend to verify portability, viewport setup, and geometry integrity
     if verify_reopen:
@@ -2404,6 +2730,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--skip-render", action="store_true", help="Build .blend and .glb without rendering PNG previews.")
     parser.add_argument("--verify-only", action="store_true", help="Reopen existing Campus.blend and verify outputs only.")
     parser.add_argument("--no-verify-reopen", action="store_true", help="Skip reopening Campus.blend after build.")
+    parser.add_argument("--render-qa-closeups", action="store_true", help="Also render optional Gate 227 & GD1 West QA close-up PNGs (cameras not saved).")
+    parser.add_argument("--qa-closeups-only", action="store_true", help="Reopen existing Campus.blend and render only optional QA close-up PNGs.")
     parser.add_argument("--samples", type=int, default=None, help="Override Cycles CPU render samples.")
     args = parser.parse_args(argv)
     args.output_dir = args.output_dir.expanduser().resolve()
@@ -2412,6 +2740,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.qa_closeups_only:
+        blend_path = (args.output_dir / "Campus.blend").resolve()
+        if not blend_path.is_file():
+            blend_path = (SCRIPT_DIR / "Campus.blend").resolve()
+        try:
+            bpy.ops.wm.open_mainfile(filepath=str(blend_path), load_ui=True)
+        except TypeError:
+            bpy.ops.wm.open_mainfile(filepath=str(blend_path))
+        paths = render_qa_closeups(bpy.context.scene, args.output_dir, smoke=args.smoke, samples_override=args.samples)
+        print("=== CAMPUS_QA_CLOSEUPS ===")
+        print(json.dumps({"ok": True, "rendered": [str(p) for p in paths]}, indent=2, ensure_ascii=False))
+        return 0
+
     if args.verify_only:
         blend_path = args.output_dir / "Campus.blend"
         report = verify_reopened_blend(blend_path, args.output_dir, expect_previews=not args.skip_render)
@@ -2425,6 +2766,7 @@ def main(argv: list[str] | None = None) -> int:
         skip_render=args.skip_render,
         samples=args.samples,
         verify_reopen=not args.no_verify_reopen,
+        render_qa=args.render_qa_closeups,
     )
     return 0
 

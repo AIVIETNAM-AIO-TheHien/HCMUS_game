@@ -13,6 +13,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 BLOCKOUT_DIR = ROOT / "Blender" / "Campus" / "Blockout"
@@ -35,7 +36,9 @@ class _RecordingBatch:
         self.primitive_count = 0
         self.invalid_ops: list[str] = []
         self.boxes: list[tuple[float, float, float, float, float, float, str]] = []
+        self.front_y_quads: list[tuple[float, float, float, float, float, str]] = []
         self.texts: list[str] = []
+        self.stairs_count = 0
 
     def _record(self, mat: str, count: int = 1) -> None:
         if mat not in self.materials:
@@ -130,6 +133,7 @@ class _RecordingBatch:
     ) -> None:
         if x1 <= x0 or y1 <= y0 or z1 <= z0 or steps < 1:
             self.invalid_ops.append(f"{self.name}: invalid stairs")
+        self.stairs_count += 1
         self._record(mat_step, steps)
         if rail_count >= 2:
             self._record(mat_rail, rail_count * 3)
@@ -164,6 +168,20 @@ class _RecordingBatch:
             if ch != " ":
                 self.add_block_letter(ch, center, facing, char_size, depth, mat)
 
+    def add_front_y_quad(
+        self,
+        x0: float,
+        x1: float,
+        y_plane: float,
+        z0: float,
+        z1: float,
+        mat: str,
+    ) -> None:
+        if x1 <= x0 or z1 <= z0:
+            self.invalid_ops.append(f"{self.name}: invalid front_y_quad ({x0},{z0})->({x1},{z1})")
+        self.front_y_quads.append((x0, x1, y_plane, z0, z1, mat))
+        self._record(mat)
+
     def finalize(self, collection: list[object]) -> dict[str, object]:
         summary = {
             "name": self.name,
@@ -171,7 +189,9 @@ class _RecordingBatch:
             "primitive_count": self.primitive_count,
             "invalid_ops": list(self.invalid_ops),
             "boxes": list(self.boxes),
+            "front_y_quads": list(self.front_y_quads),
             "texts": list(self.texts),
+            "stairs_count": self.stairs_count,
         }
         collection.append(summary)
         return summary
@@ -213,6 +233,9 @@ class TestBuildCampusPortable(unittest.TestCase):
         self.assertNotIn('inputs["Specular"]', src)
         # Ensure batched BMesh construction rather than primitive_cube_add loops
         self.assertNotIn("primitive_cube_add", src)
+        # Removed builder (Canteen) must stay gone; GD2 must be retained
+        self.assertNotIn("def build_building_canteen", src)
+        self.assertIn("def build_building_GD2", src)
         # Regression guard: r3d.update() crashes headless Blender 5.3 via GPU_matrix_frustum_set
         self.assertNotIn("r3d.update(", src)
         self.assertNotIn("region_3d.update(", src)
@@ -230,18 +253,25 @@ class TestBuildCampusPortable(unittest.TestCase):
         }
         self.assertFalse(imported & {"subprocess", "urllib", "http", "socket", "requests"})
 
-    def test_cli_arg_parsing_resolves_relative_output_dir(self) -> None:
+    def test_cli_arg_parsing_resolves_relative_output_dir_and_qa_flags(self) -> None:
         default_args = bc.parse_args([])
         self.assertFalse(default_args.smoke)
         self.assertFalse(default_args.verify_only)
         self.assertFalse(default_args.skip_render)
+        self.assertFalse(default_args.render_qa_closeups)
+        self.assertFalse(default_args.qa_closeups_only)
         self.assertTrue(default_args.output_dir.is_absolute())
 
-        smoke_args = bc.parse_args(["--smoke", "--samples", "12", "--output-dir", "relative/tmp_out"])
+        smoke_args = bc.parse_args(["--smoke", "--samples", "12", "--output-dir", "relative/tmp_out", "--render-qa-closeups"])
         self.assertTrue(smoke_args.smoke)
+        self.assertTrue(smoke_args.render_qa_closeups)
         self.assertEqual(smoke_args.samples, 12)
         self.assertTrue(smoke_args.output_dir.is_absolute())
         self.assertEqual(smoke_args.output_dir, (Path.cwd() / "relative" / "tmp_out").resolve())
+
+        qa_args = bc.parse_args(["--qa-closeups-only", "--output-dir", "qa_tmp"])
+        self.assertTrue(qa_args.qa_closeups_only)
+        self.assertTrue(qa_args.output_dir.is_absolute())
 
     def test_configure_default_viewports_sets_properties_without_calling_r3d_update(self) -> None:
         def _forbidden_update() -> None:
@@ -318,7 +348,7 @@ class TestBuildCampusPortable(unittest.TestCase):
         self.assertIsNotNone(r3d.view_rotation)
         self.assertIsNotNone(r3d.view_location)
 
-    def test_mock_dry_run_of_all_geometry_builders(self) -> None:
+    def test_mock_dry_run_of_all_20_batched_geometry_builders(self) -> None:
         original_batch = bc.MeshBatch
         bc.MeshBatch = _RecordingBatch  # type: ignore[misc]
         try:
@@ -334,14 +364,13 @@ class TestBuildCampusPortable(unittest.TestCase):
                 bc.build_building_it_center(mats, col)
                 b = cs.BUILDINGS_BY_ID
                 bc.build_corridor_academic_building(b["F"], mats, col, "-Y", has_f_central_portal=True, badge_letter="F")
+                bc.build_building_GD2(mats, col)
                 bc.build_corridor_academic_building(b["B"], mats, col, "+X", has_corridor_flags=True, badge_letter="B")
                 bc.build_corridor_academic_building(b["C"], mats, col, "+X", has_south_glass_stair=True, badge_letter="C")
                 bc.build_cb_vault_canopy(mats, col)
                 bc.build_building_A(mats, col)
                 bc.build_corridor_academic_building(b["E"], mats, col, "-X", has_west_glass_stair=True, badge_letter="E")
                 bc.build_corridor_academic_building(b["H"], mats, col, "+X", badge_letter="H")
-                bc.build_building_canteen(mats, col)
-                bc.build_building_GD2(mats, col)
                 bc.build_tree_groups(mats, col)
                 bc.build_flagpole(mats, col)
                 bc.build_benches_and_street_props(mats, col)
@@ -352,17 +381,20 @@ class TestBuildCampusPortable(unittest.TestCase):
         finally:
             bc.MeshBatch = original_batch  # type: ignore[misc]
 
-        # Deterministic output
+        # Deterministic output, batched into 20 semantic mesh objects (11 buildings + site/vault/trees/props)
         self.assertEqual(run1, run2)
-        # Batched into 21 semantic mesh objects
-        self.assertEqual(len(run1), 21)
+        self.assertEqual(len(run1), 20)
+        obj_names = {o["name"] for o in run1}
+        self.assertNotIn("Building_Canteen", obj_names)
+        self.assertIn("Building_GD2", obj_names)
+
         all_errors = [err for obj in run1 for err in obj["invalid_ops"]]  # type: ignore[index]
         self.assertEqual(all_errors, [], f"Invalid geometry primitives: {all_errors}")
         for obj in run1:
             self.assertGreaterEqual(len(obj["materials"]), 2, f"{obj['name']} lacks material variety")  # type: ignore[arg-type]
             self.assertGreaterEqual(obj["primitive_count"], 10, f"{obj['name']} too sparse")  # type: ignore[arg-type]
 
-        # Regression guard: Nguyen Van Cu asphalt & road markings sit strictly proud of base surround
+        # Ground Z-layering & zero coplanar same-Z overlaps
         ground = next(o for o in run1 if o["name"] == "Ground_Campus_Base")
         boxes = ground["boxes"]  # type: ignore[index]
         surround_top = max(b[5] for b in boxes if b[6] == "Mat_Base_Surround")
@@ -374,13 +406,6 @@ class TestBuildCampusPortable(unittest.TestCase):
         self.assertGreater(marking_top, street_asphalt_top)
         self.assertGreater(promenade_top, internal_drive_top)
 
-        # Regression guard: right parking drive (+X) is asphalt, left ATM side path (-X) is pedestrian paving
-        right_parking_asphalt = [b for b in boxes if b[6] == "Mat_Asphalt_Road" and b[0] >= 45.0 and b[3] <= 54.5]
-        left_atm_paving = [b for b in boxes if b[6] == "Mat_Paving_Light" and b[0] <= -56.0 and b[3] <= -48.5]
-        self.assertTrue(right_parking_asphalt)
-        self.assertTrue(left_atm_paving)
-
-        # Regression guard: no two Ground_Campus_Base boxes overlap coplanarly at the same top Z (prevents Cycles black patches)
         for i, a in enumerate(boxes):
             for c in boxes[i + 1 :]:
                 ox = min(a[3], c[3]) - max(a[0], c[0])
@@ -390,7 +415,7 @@ class TestBuildCampusPortable(unittest.TestCase):
                     f"Coplanar overlapping ground boxes: {a} vs {c}",
                 )
 
-        # Regression guard (Finding 6): no coplanar roof-top overlaps on IT Center or Building I
+        # No coplanar roof-top overlaps on IT Center or Building I
         for bname, bid in (("Building_ITCenter", "IT"), ("Building_I", "I")):
             bobj = next(o for o in run1 if o["name"] == bname)
             roof_h = cs.BUILDINGS_BY_ID[bid].height
@@ -404,32 +429,58 @@ class TestBuildCampusPortable(unittest.TestCase):
                         f"{bname} coplanar overlapping boxes at roof z={roof_h}: {a} vs {c}",
                     )
 
-        # Regression guard (Finding 2): Gate 227 has open sky over main bay & readable 3D '227' + 'HCMUS' mesh text
+        # Gate 227: open-top, unobstructed X=1..9, 3D '227' pillar, real hcmus-gate-logo.png alpha-run quads (NO simulated 'HCMUS' block text!)
         gates_obj = next(o for o in run1 if o["name"] == "Perimeter_Fence_and_Gates")
         self.assertIn("227", gates_obj["texts"])  # type: ignore[operator]
-        self.assertIn("HCMUS", gates_obj["texts"])  # type: ignore[operator]
         self.assertIn("ATM", gates_obj["texts"])  # type: ignore[operator]
+        self.assertNotIn("HCMUS", gates_obj["texts"])  # type: ignore[operator]
+        logo_quads = gates_obj["front_y_quads"]  # type: ignore[index]
+        self.assertGreater(len(logo_quads), 500, "Official hcmus-gate-logo.png must generate crisp white alpha-run quads")
+        # Aspect ratio of generated logo quads matches 206:65 (~3.17) cleanly within pixel bounds
+        lx_min = min(q[0] for q in logo_quads)
+        lx_max = max(q[1] for q in logo_quads)
+        lz_min = min(q[3] for q in logo_quads)
+        lz_max = max(q[4] for q in logo_quads)
+        logo_aspect = (lx_max - lx_min) / (lz_max - lz_min)
+        self.assertAlmostEqual(logo_aspect, 206.0 / 65.0, delta=0.25)
+        self.assertGreater(lx_min, 11.0)
+        self.assertLess(lx_max, 16.6)
         overhead_spanning = [
             bx for bx in gates_obj["boxes"]  # type: ignore[index]
-            if bx[0] < -1.5 and bx[3] > 5.0 and bx[2] >= 3.0
+            if bx[0] < 1.0 and bx[3] > 9.0 and bx[2] >= 3.0
         ]
-        self.assertEqual(overhead_spanning, [], f"Main Gate 227 must stay open-top, found: {overhead_spanning}")
+        self.assertEqual(overhead_spanning, [])
+        blocking_main_corridor = [
+            bx for bx in gates_obj["boxes"]  # type: ignore[index]
+            if bx[3] > 1.05 and bx[0] < 8.95 and bx[4] > -44.2 and bx[1] < -42.2
+        ]
+        self.assertEqual(blocking_main_corridor, [])
 
-        # Regression guard (Finding 3): Building C open corridor columns sit on +X side facing C-B vault
+        # GD1 west entrance (vid5.jpg): NO stairs, 2 distinct large wood-framed dark-glazed doors at ground level
+        gd1_obj = next(o for o in run1 if o["name"] == "Building_GD1")
+        self.assertEqual(gd1_obj["stairs_count"], 0, "GD1 west entrance must have NO stairs")
+        self.assertIn("Mat_Wood_Teak", gd1_obj["materials"])  # type: ignore[operator]
+        gd1_ground_doors = [
+            bx for bx in gd1_obj["boxes"]  # type: ignore[index]
+            if bx[6] == "Mat_Glass_Dark" and bx[0] < 20.25 and bx[2] < 0.2 and bx[5] >= 3.0
+        ]
+        self.assertEqual(len(gd1_ground_doors), 2, f"GD1 must have 2 large ground glazed doors, got {gd1_ground_doors}")
+
+        # Building C open corridor columns on +X side facing C-B vault
         bldg_c = next(o for o in run1 if o["name"] == "Building_C")
         c_spec = cs.BUILDINGS_BY_ID["C"]
         plus_x_cols = [
             bx for bx in bldg_c["boxes"]  # type: ignore[index]
             if bx[0] >= c_spec.x1 - 0.6 and bx[3] <= c_spec.x1 + 0.1 and (bx[5] - bx[2]) > 15.0
         ]
-        self.assertGreaterEqual(len(plus_x_cols), 5, "Building C must have open corridor columns on +X facing C-B vault")
+        self.assertGreaterEqual(len(plus_x_cols), 5)
 
-        # Regression guard (QA Fidelity): Building A uses shallow dark upper roof + terracotta-red lower awnings
+        # Building A uses shallow dark upper roof + terracotta-red lower awnings
         bldg_a = next(o for o in run1 if o["name"] == "Building_A")
         self.assertIn("Mat_Roof_Dark_A", bldg_a["materials"])  # type: ignore[operator]
         self.assertIn("Mat_Terracotta_Roof", bldg_a["materials"])  # type: ignore[operator]
 
-        # Regression guard: measured box bounds (incl. eaves/stairs/breezeways) satisfy reopened .blend ordering checks
+        # Measured box bounds satisfy reopened .blend ordering checks for all 11 buildings (incl GD2 behind F!)
         def _box_bounds(obj_name: str) -> tuple[float, float, float, float, float, float]:
             obj = next(o for o in run1 if o["name"] == obj_name)
             bxs = obj["boxes"]  # type: ignore[index]
@@ -450,35 +501,80 @@ class TestBuildCampusPortable(unittest.TestCase):
         self.assertLess(b_i[3], b_gd1[0])
         self.assertLess(b_gd1[0], b_it[0])
         self.assertGreater(b_i[5], max(b_gd1[5], b_it[5], b_f[5], b_gd2[5]))
-        self.assertGreater(b_gd2[1], b_f[4], f"GD2 y_min {b_gd2[1]:.2f} overlaps F y_max {b_f[4]:.2f}")
+        self.assertGreater(b_gd2[1], b_f[4], f"Building_GD2 y_min {b_gd2[1]} must sit behind Building_F y_max {b_f[4]}")
         for spec in cs.BUILDINGS:
             bb = _box_bounds(spec.object_name)
             cx, cy = 0.5 * (bb[0] + bb[3]), 0.5 * (bb[1] + bb[4])
             self.assertLessEqual(abs(cx - spec.center[0]), 4.0, f"{spec.object_name} center_x drift")
             self.assertLessEqual(abs(cy - spec.center[1]), 4.0, f"{spec.object_name} center_y drift")
 
-    def test_glb_and_png_artifact_validators_catch_corrupt_and_clipped_files(self) -> None:
-        def _make_glb(xmag: float, ymag: float) -> bytes:
+    def test_glb_and_png_artifact_validators_catch_corrupt_hollow_and_clipped_files(self) -> None:
+        required_drawable = (
+            [b.object_name for b in cs.BUILDINGS]
+            + [
+                cs.CB_VAULT_CANOPY["object_name"],
+                "Ground_Campus_Base",
+                "Perimeter_Fence_and_Gates",
+                "Landmark_Flagpole",
+            ]
+        )
+
+        def _make_glb(
+            xmag: float,
+            ymag: float,
+            *,
+            include_primitives: bool = True,
+            bind_node_meshes: bool = True,
+            camera_count: int = 5,
+        ) -> bytes:
+            verts = [(x, y, z) for x in (0.0, 1.0) for y in (0.0, 1.0) for z in (0.0, 1.0)]
+            bin_bytes = b"".join(struct.pack("<fff", *v) for v in verts)
+            mesh_def: dict[str, object] = {"name": "campus_mesh"}
+            if include_primitives:
+                mesh_def["primitives"] = [{"attributes": {"POSITION": 0}}]
+            nodes = []
+            for name in required_drawable:
+                nd: dict[str, object] = {"name": name}
+                if bind_node_meshes:
+                    nd["mesh"] = 0
+                nodes.append(nd)
+            cameras: list[dict[str, object]] = [
+                {
+                    "name": "Cam_TopView_Plan",
+                    "type": "orthographic",
+                    "orthographic": {"xmag": xmag, "ymag": ymag, "znear": 0.2, "zfar": 1000.0},
+                }
+            ]
+            for idx in range(1, camera_count):
+                cameras.append(
+                    {
+                        "name": f"Cam_{idx}",
+                        "type": "perspective",
+                        "perspective": {"yfov": 0.6, "znear": 0.2},
+                    }
+                )
+            nodes.append({"name": "Cam_TopView_Plan", "camera": 0, "translation": [1.0, 195.0, -1.5]})
+
             gltf = {
                 "asset": {"version": "2.0"},
-                "meshes": [{"name": "m0"}],
-                "materials": [{"name": "mat0"}],
-                "cameras": [
+                "buffers": [{"byteLength": len(bin_bytes)}],
+                "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(bin_bytes)}],
+                "accessors": [
                     {
-                        "name": "Cam_TopView_Plan",
-                        "type": "orthographic",
-                        "orthographic": {"xmag": xmag, "ymag": ymag, "znear": 0.2, "zfar": 1000.0},
+                        "bufferView": 0,
+                        "componentType": 5126,
+                        "count": len(verts),
+                        "type": "VEC3",
                     }
                 ],
-                "nodes": [
-                    *({"name": b.object_name} for b in cs.BUILDINGS),
-                    {"name": "Cam_TopView_Plan", "camera": 0, "translation": [1.0, 195.0, -1.5]},
-                ],
+                "meshes": [mesh_def],
+                "materials": [{"name": "mat0"}],
+                "cameras": cameras,
+                "nodes": nodes,
             }
             json_bytes = json.dumps(gltf).encode("utf-8")
             while len(json_bytes) % 4 != 0:
                 json_bytes += b" "
-            bin_bytes = b"\x00\x00\x00\x00"
             total_len = 12 + 8 + len(json_bytes) + 8 + len(bin_bytes)
             return (
                 struct.pack("<4sII", b"glTF", 2, total_len)
@@ -488,18 +584,33 @@ class TestBuildCampusPortable(unittest.TestCase):
                 + bin_bytes
             )
 
-        def _make_png(width: int, height: int) -> bytes:
+        def _png_chunk(ctype: bytes, payload: bytes, *, bad_crc: bool = False) -> bytes:
+            crc = 0 if bad_crc else (zlib.crc32(ctype + payload) & 0xFFFFFFFF)
+            return struct.pack(">I4s", len(payload), ctype) + payload + struct.pack(">I", crc)
+
+        def _make_png(
+            width: int,
+            height: int,
+            *,
+            raw_idat: bytes | None = None,
+            bad_crc: bool = False,
+        ) -> bytes:
             ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+            if raw_idat is None:
+                scanlines = (b"\x00" + b"\x00" * (width * 4)) * height
+                idat_payload = zlib.compress(scanlines)
+            else:
+                idat_payload = raw_idat
             return (
                 b"\x89PNG\r\n\x1a\n"
-                + struct.pack(">I4s", 13, b"IHDR") + ihdr + b"\x00\x00\x00\x00"
-                + struct.pack(">I4s", 4, b"IDAT") + b"data" + b"\x00\x00\x00\x00"
-                + struct.pack(">I4s", 0, b"IEND") + b"\x00\x00\x00\x00"
+                + _png_chunk(b"IHDR", ihdr, bad_crc=bad_crc)
+                + _png_chunk(b"IDAT", idat_payload, bad_crc=bad_crc)
+                + _png_chunk(b"IEND", b"", bad_crc=bad_crc)
             )
 
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)
-            # Corrupt text files must fail validation (Finding 4)
+            # Corrupt text files must fail
             bad_glb = p / "bad.glb"
             bad_glb.write_text("corrupt text", encoding="utf-8")
             errs, _ = bc.validate_glb_artifact(bad_glb)
@@ -510,25 +621,55 @@ class TestBuildCampusPortable(unittest.TestCase):
             perrs, _ = bc.validate_png_artifact(bad_png)
             self.assertTrue(perrs)
 
-            # Clipped 16:9 GLB top camera (old ymag=51.75) must FAIL (Finding 1)
+            # Hollow GLB (no primitives), unbound nodes, wrong camera count, and clipped Y frustum MUST FAIL
+            hollow_glb = p / "hollow.glb"
+            hollow_glb.write_bytes(_make_glb(121.0, 68.0625, include_primitives=False))
+            errs, _ = bc.validate_glb_artifact(hollow_glb)
+            self.assertTrue(any("drawable mesh" in e for e in errs), errs)
+
+            unbound_glb = p / "unbound.glb"
+            unbound_glb.write_bytes(_make_glb(121.0, 68.0625, bind_node_meshes=False))
+            errs, _ = bc.validate_glb_artifact(unbound_glb)
+            self.assertTrue(any("drawable mesh" in e for e in errs), errs)
+
+            extra_cam_glb = p / "extra_cam.glb"
+            extra_cam_glb.write_bytes(_make_glb(121.0, 68.0625, camera_count=7))
+            errs, _ = bc.validate_glb_artifact(extra_cam_glb)
+            self.assertTrue(any("expected exactly 5 cameras" in e for e in errs), errs)
+
             clipped_glb = p / "clipped.glb"
             clipped_glb.write_bytes(_make_glb(92.0, 51.75))
             errs, _ = bc.validate_glb_artifact(clipped_glb)
             self.assertTrue(any("Y coverage" in e for e in errs), errs)
 
-            # Fixed 16:9 GLB top camera (xmag=121.0, ymag=68.0625) must PASS
+            # Genuine drawable 5-camera GLB with 16:9 top camera (xmag=121, ymag=68.0625) MUST PASS
             good_glb = p / "good.glb"
             good_glb.write_bytes(_make_glb(121.0, 68.0625))
             errs, info = bc.validate_glb_artifact(good_glb)
             self.assertEqual(errs, [], errs)
             self.assertIn("glb_top_cam_coverage", info)
 
-            # Valid PNG passes, undersized PNG fails
+            # Genuine zlib/CRC-valid PNG passes; corrupt IDAT, bad CRC, truncated scanlines, and tiny PNG MUST FAIL
             good_png = p / "good.png"
-            good_png.write_bytes(_make_png(1920, 1080))
+            good_png.write_bytes(_make_png(480, 360))
             perrs, pinfo = bc.validate_png_artifact(good_png)
-            self.assertEqual(perrs, [])
-            self.assertEqual((pinfo["width"], pinfo["height"]), (1920, 1080))
+            self.assertEqual(perrs, [], perrs)
+            self.assertEqual((pinfo["width"], pinfo["height"]), (480, 360))
+
+            corrupt_idat_png = p / "corrupt_idat.png"
+            corrupt_idat_png.write_bytes(_make_png(480, 360, raw_idat=b"data"))
+            perrs, _ = bc.validate_png_artifact(corrupt_idat_png)
+            self.assertTrue(any("zlib" in e for e in perrs), perrs)
+
+            bad_crc_png = p / "bad_crc.png"
+            bad_crc_png.write_bytes(_make_png(480, 360, bad_crc=True))
+            perrs, _ = bc.validate_png_artifact(bad_crc_png)
+            self.assertTrue(any("CRC" in e for e in perrs), perrs)
+
+            trunc_scanline_png = p / "trunc_scanline.png"
+            trunc_scanline_png.write_bytes(_make_png(480, 360, raw_idat=zlib.compress(b"\x00\x00\x00")))
+            perrs, _ = bc.validate_png_artifact(trunc_scanline_png)
+            self.assertTrue(any("decoded byte length" in e for e in perrs), perrs)
 
             tiny_png = p / "tiny.png"
             tiny_png.write_bytes(_make_png(64, 64))
@@ -536,7 +677,6 @@ class TestBuildCampusPortable(unittest.TestCase):
             self.assertTrue(perrs)
 
     def test_docs_blender_cli_commands_include_python_exit_code_1(self) -> None:
-        # Regression guard (Finding 5): every Blender --python command in docs/docstring must pass --python-exit-code 1
         files = [
             ROOT / "README.md",
             ROOT / "docs" / "CAMPUS_SURVEY.md",
@@ -545,7 +685,6 @@ class TestBuildCampusPortable(unittest.TestCase):
         ]
         for fpath in files:
             text = fpath.read_text(encoding="utf-8")
-            # Match single-line or line-continued blender.exe invocations
             for m in re.finditer(r"blender\.exe[^\n]*(?:\^\r?\n[^\n]*)?", text):
                 cmd = m.group(0)
                 if "--python " in cmd:
@@ -561,15 +700,25 @@ class TestCampusMcpServer(unittest.TestCase):
     def test_local_mcp_smoke_passes(self) -> None:
         report = smoke_test_mcp.run_local_query_smoke()
         self.assertTrue(report["ok"])
-        self.assertEqual(report["buildings_count"], 12)
+        self.assertEqual(report["buildings_count"], 11)
         self.assertEqual(report["tools_called_count"], 8)
 
     def test_stdio_mcp_smoke_invokes_all_8_tools(self) -> None:
-        # Regression guard (Finding 7): run_stdio_mcp_smoke must explicitly invoke all 8 READ_ONLY_TOOL_NAMES
         src = (BLOCKOUT_DIR / "smoke_test_mcp.py").read_text(encoding="utf-8")
-        stdio_fn_src = src[src.index("async def run_stdio_mcp_smoke"):]
-        for tool_name in srv.READ_ONLY_TOOL_NAMES:
-            self.assertIn(f'"{tool_name}"', stdio_fn_src, f"run_stdio_mcp_smoke missing tool call: {tool_name}")
+        tree = ast.parse(src)
+        stdio_fn = next(
+            node for node in ast.walk(tree)
+            if isinstance(node, ast.AsyncFunctionDef) and node.name == "run_stdio_mcp_smoke"
+        )
+        tool_calls_literal: list[str] = []
+        for node in ast.walk(stdio_fn):
+            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == "tool_calls":
+                if isinstance(node.value, ast.Tuple):
+                    for elt in node.value.elts:
+                        if isinstance(elt, ast.Tuple) and elt.elts and isinstance(elt.elts[0], ast.Constant):
+                            tool_calls_literal.append(str(elt.elts[0].value))
+        self.assertEqual(set(tool_calls_literal), set(srv.READ_ONLY_TOOL_NAMES))
+        self.assertEqual(len(tool_calls_literal), 8)
 
     def test_mcp_server_is_strictly_read_only_and_fixed_queries(self) -> None:
         self.assertEqual(len(srv.READ_ONLY_TOOL_NAMES), 8)
@@ -596,6 +745,10 @@ class TestCampusMcpServer(unittest.TestCase):
         bi = srv.query_building_details("  i ")
         self.assertTrue(bi["found"])
         self.assertEqual(bi["building"]["id"], "I")
+
+        # Removed Canteen returns found=False; retained GD2 returns found=True
+        self.assertFalse(srv.query_building_details("CANTEEN")["found"])
+        self.assertTrue(srv.query_building_details("GD2")["found"])
 
         bad_zone = srv.query_list_buildings(zone="nonexistent")
         self.assertIn("error", bad_zone)

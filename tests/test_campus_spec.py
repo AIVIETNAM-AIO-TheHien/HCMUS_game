@@ -15,9 +15,12 @@ import campus_spec as cs  # noqa: E402
 
 
 class TestCampusSpec(unittest.TestCase):
-    def test_required_buildings_present_and_valid(self) -> None:
-        expected_ids = {"I", "GD1", "INFO", "IT", "F", "B", "C", "A", "E", "H", "CANTEEN", "GD2"}
+    def test_required_11_buildings_present_and_canteen_absent(self) -> None:
+        expected_ids = {"I", "GD1", "INFO", "IT", "F", "GD2", "B", "C", "A", "E", "H"}
+        self.assertEqual(len(cs.BUILDINGS), 11)
         self.assertEqual(set(cs.BUILDINGS_BY_ID.keys()), expected_ids)
+        self.assertNotIn("CANTEEN", cs.BUILDINGS_BY_ID)
+        self.assertIn("GD2", cs.BUILDINGS_BY_ID)
         object_names = set()
         for b in cs.BUILDINGS:
             self.assertGreater(b.width, 5.0, f"{b.id} width too small")
@@ -44,7 +47,7 @@ class TestCampusSpec(unittest.TestCase):
             self.assertEqual(g.y_line, -43.0)
 
         b = cs.BUILDINGS_BY_ID
-        # Map correction: CỔNG VÀO BÃI GIỮ XE is RIGHT (+X) of Main Gate, between GD1/INFO and IT Center
+        # CỔNG VÀO BÃI GIỮ XE is RIGHT (+X) of Main Gate, between GD1/INFO and IT Center
         self.assertGreater(gates["GATE_PARKING"].x_center, gates["GATE_MAIN"].x_center)
         self.assertGreater(gates["GATE_PARKING"].x_center, b["GD1"].x1)
         self.assertGreater(gates["GATE_PARKING"].x_center, b["INFO"].x1)
@@ -58,18 +61,21 @@ class TestCampusSpec(unittest.TestCase):
         self.assertNotIn("GIỮ XE", gates["GATE_LEFT_ATM"].name_vi.upper())
         self.assertNotIn("GIỮ XE", gates["GATE_LEFT_ATM"].sign_text.upper())
 
-        # Routes reflect right-side parking drive & left-side ATM pedestrian path
+        # Routes reflect right-side parking drive & left-side ATM pedestrian path (no removed blocks)
         routes = {r.id: r for r in cs.ROUTES}
         self.assertEqual(routes["DRIVE_RIGHT_PARKING"].kind, "vehicle_drive")
         self.assertGreater(routes["DRIVE_RIGHT_PARKING"].x0, b["INFO"].x1)
         self.assertLess(routes["DRIVE_RIGHT_PARKING"].x1, b["IT"].x0)
         self.assertEqual(routes["WALKWAY_LEFT_ATM_SIDE"].kind, "pedestrian_walkway")
         self.assertLess(routes["WALKWAY_LEFT_ATM_SIDE"].x1, b["I"].x0)
+        for r in cs.ROUTES:
+            self.assertNotIn("căng tin", r.description.lower())
 
-    def test_trees_benches_flagpole_and_diagram_axes_note(self) -> None:
+    def test_trees_benches_flagpole_gate_logo_and_gd1_spec(self) -> None:
         self.assertIn("sơ đồ", cs.CAMPUS_META["axes_note"].lower())
+        self.assertIn("căng tin", cs.CAMPUS_META["user_layout_override"].lower())
 
-        # QA fidelity: flagpole + pedestal strictly inside B-A courtyard and clear of cross-campus road
+        # Flagpole + pedestal strictly inside B-A courtyard and clear of cross-campus road
         ba = next(c for c in cs.COURTYARDS if c.id == "BA_COURTYARD")
         spine = next(r for r in cs.ROUTES if r.id == "SPINE_CROSS_CAMPUS")
         self.assertGreater(cs.FLAGPOLE_POS[0], ba.x0)
@@ -77,13 +83,18 @@ class TestCampusSpec(unittest.TestCase):
         self.assertGreater(cs.FLAGPOLE_POS[1] - cs.FLAGPOLE_PEDESTAL_RADIUS, spine.y1)
         self.assertGreater(cs.FLAGPOLE_POS[1], ba.y0)
 
-        # Gate 227 open-top spec & Building A shallow dark roof + red awnings & C +X corridor
+        # Gate 227 open-top spec with official hcmus-gate-logo.png & GD1 ground doors (no stairs)
         gate_main = next(g for g in cs.GATES if g.id == "GATE_MAIN")
         gate_text = " ".join(gate_main.features).lower()
         self.assertIn("hở", gate_text)
         self.assertNotIn("mái ngang", gate_text)
-        self.assertIn("227", gate_main.sign_text)
-        self.assertIn("HCMUS", gate_main.sign_text)
+        self.assertIn("hcmus-gate-logo.png", gate_text)
+        self.assertTrue((BLOCKOUT_DIR / cs.GATE_LOGO_FILENAME).is_file())
+
+        gd1_text = " ".join(cs.BUILDINGS_BY_ID["GD1"].facade_cues).lower()
+        self.assertIn("không bậc", gd1_text)
+        self.assertIn("khung gỗ", gd1_text)
+
         self.assertEqual(cs.BUILDINGS_BY_ID["A"].roof_type, "shallow_dark_hip_with_red_awnings")
         self.assertLess(cs.BUILDINGS_BY_ID["A"].height, 14.5)
         self.assertTrue(any("+X" in cue for cue in cs.BUILDINGS_BY_ID["C"].facade_cues))
@@ -99,18 +110,55 @@ class TestCampusSpec(unittest.TestCase):
         self.assertEqual(len(rain_trees), 1)
         self.assertGreaterEqual(len(cs.BENCH_SPECS), 10)
 
-    def test_cameras_frame_complete_campus_and_front_plinth_corners(self) -> None:
+    def test_exactly_5_exported_cameras_frame_complete_campus(self) -> None:
+        self.assertEqual(len(cs.CAMERAS), 5)
+        self.assertEqual(len(cs.QA_CLOSEUP_CAMERAS), 2)
+
         overview_site = cs.check_camera_framing("Cam_Overview_34", margin=0.88, include_site_corners=True)
         self.assertTrue(overview_site["all_in_frame"], overview_site)
 
+        # GD2 actual roof CENTER line must be unobstructed by F/H in Cam_Overview_34
+        gd2_vis = cs.check_gd2_visibility_from_overview(margin=0.90)
+        self.assertTrue(gd2_vis["visible"], gd2_vis)
+        self.assertEqual(gd2_vis["visible_roof_center_points"], gd2_vis["total_roof_center_points"])
+
+        # TopView PNG 1600x1200 (4:3) while 16:9 .blend/.glb also frames whole campus (Nguyen Van Cu to GD2)
         top_cam = next(c for c in cs.CAMERAS if c.name == "Cam_TopView_Plan")
-        # 16:9 matches GLB export aspect ratio so GLB and PNG cover Nguyen Van Cu (-58.5) & rear GD2 (+59.0)
-        self.assertEqual((top_cam.render_width, top_cam.render_height), (1920, 1080))
-        topview_site = cs.check_camera_framing("Cam_TopView_Plan", margin=0.92, include_site_corners=True)
-        self.assertTrue(topview_site["all_in_frame"], topview_site)
+        self.assertEqual((top_cam.render_width, top_cam.render_height), (1600, 1200))
+        topview_png = cs.check_camera_framing("Cam_TopView_Plan", margin=0.92, include_site_corners=True)
+        self.assertTrue(topview_png["all_in_frame"], topview_png)
+        topview_glb = cs.check_camera_framing(
+            "Cam_TopView_Plan",
+            margin=0.92,
+            include_site_corners=True,
+            aspect_override=16.0 / 9.0,
+            ortho_scale_override=top_cam.ortho_scale,
+        )
+        self.assertTrue(topview_glb["all_in_frame"], topview_glb)
+
+        # B-A courtyard eye-level camera must frame both granite plinth and waving flag cloth
+        ba_flag = cs.check_ba_camera_includes_flagpole_and_cloth(margin=0.90)
+        self.assertTrue(ba_flag["all_in_frame"], ba_flag)
+
+        # Temporary QA close-up cameras: Gate stepped back with margins, GD1 on building side of tree row
+        qa_gate = next(c for c in cs.QA_CLOSEUP_CAMERAS if c.name == "QA_Cam_Gate227")
+        for pt in ((-1.32, -43.74, 3.86), (16.88, -43.66, 4.15), (-1.32, -43.74, 0.0), (16.88, -43.66, 0.0)):
+            nx, ny, d = cs.project_point_to_camera(pt, qa_gate)
+            self.assertGreater(d, 14.0)
+            self.assertLessEqual(abs(nx), 0.88, f"QA_Cam_Gate227 tight horizontal margin at {pt}: {nx}")
+            self.assertLessEqual(abs(ny), 0.88, f"QA_Cam_Gate227 tight vertical margin at {pt}: {ny}")
+
+        qa_gd1 = next(c for c in cs.QA_CLOSEUP_CAMERAS if c.name == "QA_Cam_GD1_West")
+        east_tree_x = max(t.x for t in cs.TREE_SPECS if t.group == "Trees_TwinRows_MainPlaza")
+        self.assertGreater(qa_gd1.location[0], east_tree_x + 1.8, "QA_Cam_GD1_West must sit on GD1 side of tree row")
+        for pt in ((20.0, -25.8, 0.0), (20.0, -25.8, 3.3), (20.0, -18.2, 0.0), (20.0, -18.2, 3.3), (19.6, -22.0, 6.2)):
+            nx, ny, d = cs.project_point_to_camera(pt, qa_gd1)
+            self.assertGreater(d, 4.0)
+            self.assertLessEqual(abs(nx), 0.88, f"QA_Cam_GD1_West clips door horizontally at {pt}: {nx}")
+            self.assertLessEqual(abs(ny), 0.92, f"QA_Cam_GD1_West clips door/fins vertically at {pt}: {ny}")
 
         eye_level_cams = [c for c in cs.CAMERAS if 1.4 <= c.location[2] <= 1.85]
-        self.assertGreaterEqual(len(eye_level_cams), 3)
+        self.assertEqual(len(eye_level_cams), 3)
 
     def test_survey_observations_verified_timestamps_and_gaps(self) -> None:
         obs_text = " ".join(
@@ -119,6 +167,9 @@ class TestCampusSpec(unittest.TestCase):
         )
         for token in (
             "Sơ đồ trường.jpg",
+            "hcmus-gate-logo.png",
+            "gate-vietjack.png",
+            "vid5.jpg",
             "20261225_165435.mp4 (00:04)",
             "20261225_165625.mp4 (00:04)",
             "20261225_165704.mp4 (00:04)",
@@ -129,6 +180,7 @@ class TestCampusSpec(unittest.TestCase):
             self.assertIn(token, obs_text)
 
         gap_text = " ".join(g["area"] + " " + g["gap"] for g in cs.SURVEY_GAPS)
+        self.assertIn("Dãy H", gap_text)
         self.assertIn("GĐ2", gap_text)
         self.assertIn("Trung tâm Tin học", gap_text)
 

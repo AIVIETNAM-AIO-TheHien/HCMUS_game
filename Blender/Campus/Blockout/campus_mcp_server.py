@@ -162,13 +162,23 @@ def query_landmarks_and_routes() -> dict[str, Any]:
 
 
 def query_cameras() -> dict[str, Any]:
-    """Return all configured cameras (overview, orthographic top view, eye-level), default viewport, and framing checks."""
+    """Return all 5 exported cameras, default viewport, and PNG/GLB/GD2/flagpole framing checks."""
+    top_cam = next(c for c in cs.CAMERAS if c.name == "Cam_TopView_Plan")
     return {
         "cameras": [asdict(c) for c in cs.CAMERAS],
         "viewport_default": cs.VIEWPORT_DEFAULT,
         "framing_checks": {
             "Cam_Overview_34": cs.check_camera_framing("Cam_Overview_34", margin=0.90, include_site_corners=True),
-            "Cam_TopView_Plan": cs.check_camera_framing("Cam_TopView_Plan", margin=0.92, include_site_corners=True),
+            "GD2_overview_visibility": cs.check_gd2_visibility_from_overview(),
+            "Cam_TopView_Plan_PNG_4x3": cs.check_camera_framing("Cam_TopView_Plan", margin=0.92, include_site_corners=True),
+            "Cam_TopView_Plan_GLB_16x9": cs.check_camera_framing(
+                "Cam_TopView_Plan",
+                margin=0.92,
+                include_site_corners=True,
+                aspect_override=16.0 / 9.0,
+                ortho_scale_override=top_cam.ortho_scale,
+            ),
+            "Cam_EyeLevel_Courtyard_BA_flagpole": cs.check_ba_camera_includes_flagpole_and_cloth(),
         },
     }
 
@@ -216,12 +226,12 @@ def build_mcp_server() -> Any:
 
     @mcp.tool()
     def list_buildings(zone: str | None = None) -> str:
-        """List HCMUS NVC buildings, optionally filtered by zone (front_left, front_right, far_right, core_middle, rear_spine, rear_left, left_side)."""
+        """List the 11 active HCMUS NVC buildings, optionally filtered by zone (front_left, front_right, far_right, core_middle, rear_spine, rear_left)."""
         return json.dumps(query_list_buildings(zone=zone), ensure_ascii=False, indent=2)
 
     @mcp.tool()
     def get_building_details(building_id: str) -> str:
-        """Get metric footprint, height, facade cues, and survey references for one building ID (I, GD1, INFO, IT, F, B, C, A, E, H, CANTEEN, GD2)."""
+        """Get metric footprint, height, facade cues, and survey references for one building ID (I, GD1, INFO, IT, F, GD2, B, C, A, E, H)."""
         return json.dumps(query_building_details(building_id=building_id), ensure_ascii=False, indent=2)
 
     @mcp.tool()
