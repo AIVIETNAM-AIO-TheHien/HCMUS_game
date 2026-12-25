@@ -20,7 +20,7 @@ Tư liệu khảo sát gốc nằm ngoài repo công khai (`../References/`) và
 
 ## Đầu ra dự kiến và lệnh dựng cảnh cục bộ
 
-Sản phẩm mục tiêu tại `Blender/Campus/Blockout/`: `Campus.blend`, `Campus.glb`, `Campus_Overview.png` và `Campus_TopView.png`.
+Sản phẩm tại `Blender/Campus/Blockout/`: `Campus.blend`, `Campus.glb`, `Campus_Overview.png` (góc cao toàn mặt bằng thấy rõ GĐ2), `Campus_TopView.png`, cùng hai ảnh cận cảnh QA kiểm tra chi tiết bảng hiệu cổng và lối vào GĐ1: `QA_Closeup_Gate227.png` và `QA_Closeup_GD1_West.png`.
 
 Chạy tại thư mục gốc repo (Windows PowerShell):
 
@@ -28,13 +28,13 @@ Chạy tại thư mục gốc repo (Windows PowerShell):
 # Smoke test nhanh trong Blender 5.3 (CPU Cycles + denoise)
 & "E:\Blender 5.3\blender.exe" --background --factory-startup --python-exit-code 1 --python Blender/Campus/Blockout/build_campus.py -- --smoke --output-dir .pytest_cache/campus_smoke
 
-# Dựng đầy đủ Campus.blend, Campus.glb, Campus_Overview.png và Campus_TopView.png (kèm mở lại .blend kiểm tra)
-& "E:\Blender 5.3\blender.exe" --background --factory-startup --python-exit-code 1 --python Blender/Campus/Blockout/build_campus.py
+# Dựng đầy đủ Campus.blend, Campus.glb, Campus_Overview.png và Campus_TopView.png (thêm --render-qa-closeups để xuất luôn QA_Closeup_Gate227.png và QA_Closeup_GD1_West.png mà không lưu camera tạm)
+& "E:\Blender 5.3\blender.exe" --background --factory-startup --python-exit-code 1 --python Blender/Campus/Blockout/build_campus.py -- --render-qa-closeups
 
 # Mở lại Campus.blend để xác minh đơn vị mét, vị trí công trình, cấu trúc/khung hình GLB & PNG, đúng 5 camera và viewport
 & "E:\Blender 5.3\blender.exe" --background --factory-startup --python-exit-code 1 --python Blender/Campus/Blockout/build_campus.py -- --verify-only
 
-# (Tùy chọn QA) Render 2 ảnh cận cảnh Cổng 227 & lối vào GĐ1 vào thư mục tạm mà không thêm camera vào .blend/.glb
+# (Tùy chọn QA) Chỉ render lại QA_Closeup_Gate227.png và QA_Closeup_GD1_West.png từ Campus.blend có sẵn
 & "E:\Blender 5.3\blender.exe" --background --factory-startup --python-exit-code 1 --python Blender/Campus/Blockout/build_campus.py -- --qa-closeups-only --output-dir .pytest_cache/qa_closeups
 
 # Chạy máy chủ MCP stdio chỉ-đọc (8 truy vấn cố định thông số khuôn viên, không chạy lệnh tùy ý)

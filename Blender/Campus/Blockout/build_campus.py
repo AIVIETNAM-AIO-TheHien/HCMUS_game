@@ -333,6 +333,38 @@ class MeshBatch:
                 pass
         self._tag_faces(faces, mat, smooth=False)
 
+    def add_slope_wedge_y(
+        self,
+        x0: float,
+        x1: float,
+        y0: float,
+        y1: float,
+        z_bottom: float,
+        z_top_y0: float,
+        z_top_y1: float,
+        mat: str,
+    ) -> None:
+        """Add an exact watertight 6-face sloped wedge along Y matching z_top_y0 at y0 and z_top_y1 at y1."""
+        if x1 <= x0 + 1e-6 or y1 <= y0 + 1e-6 or z_top_y0 <= z_bottom + 1e-6 or z_top_y1 <= z_bottom + 1e-6:
+            return
+        b0 = self.bm.verts.new((x0, y0, z_bottom))
+        b1 = self.bm.verts.new((x1, y0, z_bottom))
+        b2 = self.bm.verts.new((x1, y1, z_bottom))
+        b3 = self.bm.verts.new((x0, y1, z_bottom))
+        t0 = self.bm.verts.new((x0, y0, z_top_y0))
+        t1 = self.bm.verts.new((x1, y0, z_top_y0))
+        t2 = self.bm.verts.new((x1, y1, z_top_y1))
+        t3 = self.bm.verts.new((x0, y1, z_top_y1))
+        faces = [
+            self.bm.faces.new((b0, b3, b2, b1)),  # bottom
+            self.bm.faces.new((t0, t1, t2, t3)),  # top linear ramp surface
+            self.bm.faces.new((b0, b1, t1, t0)),  # south vertical face (y0)
+            self.bm.faces.new((b2, b3, t3, t2)),  # north vertical face (y1)
+            self.bm.faces.new((b3, b0, t0, t3)),  # west face (x0)
+            self.bm.faces.new((b1, b2, t2, t1)),  # east face (x1)
+        ]
+        self._tag_faces(faces, mat, smooth=False)
+
     def add_hip_roof(
         self,
         x0: float,
@@ -1476,8 +1508,9 @@ def build_site_and_roads(materials: dict[str, Any], col: Any) -> Any:
     # Curb stones along street edge of Nguyen Van Cu (split cleanly at Right Parking Gate driveway X=45.8..54.0!)
     b.add_box(sx0, -48.18, -0.18, 45.8, -47.82, 0.07, "Mat_Granite_Dark")
     b.add_box(54.0, -48.18, -0.18, sx1, -47.82, 0.07, "Mat_Granite_Dark")
-    # Sloped dropped-curb driveway apron ramp smoothly rising from street asphalt (-0.08 @ Y=-48.20) to driveway (+0.022 @ Y=-47.20)
-    b.add_oriented_box((49.9, -47.70, -0.0787), (8.2, 1.01, 0.10), (5.82, 0.0, 0.0), "Mat_Granite_Dark")
+    # Explicit watertight sloped wedge apron (1.00 m run = exact 10.2% slope) matching street asphalt
+    # (Z=-0.08 @ Y=-48.20) and driveway top (Z=+0.022 @ Y=-47.20) with zero bump at either end!
+    b.add_slope_wedge_y(45.8, 54.0, -48.20, -47.20, -0.16, -0.08, 0.022, "Mat_Granite_Dark")
     # Dashed white centerline along Nguyen Van Cu (cleanly proud of asphalt -0.08)
     for dx in range(-72, 74, 8):
         b.add_box(dx, -53.40, -0.08, dx + 4.2, -53.10, -0.065, "Mat_Road_Marking")
@@ -1665,10 +1698,12 @@ def build_gates_and_fence(materials: dict[str, Any], col: Any) -> Any:
     b.add_box(px - pw * 0.5 - 0.65, y_f - 0.65, 3.75, px + pw * 0.5 + 0.65, y_f + 0.65, 4.42, "Mat_Crisp_White")
     b.add_box(px - 3.5, y_f - 0.72, 3.86, px + 3.5, y_f - 0.60, 4.35, "Mat_HCMUS_Blue")
     b.add_box(px - 2.6, y_f - 0.76, 4.02, px + 2.6, y_f - 0.68, 4.20, "Mat_Crisp_White")
-    # Parking guard booth & red barrier arm on right parking drive
+    # Parking guard booth & raised open red barrier arm (tucked on right side, protecting centered 2.5m x 2.1m driveway)
     b.add_box(px + pw * 0.5 - 2.0, y_f + 0.65, 0.0, px + pw * 0.5 - 0.35, y_f + 2.45, 2.55, "Mat_Crisp_White")
     b.add_box(px + pw * 0.5 - 2.06, y_f + 0.95, 1.15, px + pw * 0.5 - 0.30, y_f + 2.15, 2.10, "Mat_Glass_Dark")
-    b.add_box(px - 0.6, y_f + 0.42, 0.95, px + pw * 0.5 - 0.8, y_f + 0.54, 1.08, "Mat_Sign_Red")
+    # Barrier housing pedestal + visible raised open red barrier arm (~82 deg upright, completely clear of X=48.65..51.35)
+    b.add_box(px + 2.35, y_f + 0.36, 0.022, px + 2.65, y_f + 0.60, 1.02, "Mat_Crisp_White")
+    b.add_oriented_box((px + 2.67, y_f + 0.48, 2.24), (0.11, 0.10, 2.52), (0.0, 8.0, 0.0), "Mat_Sign_Red")
 
     # 3. LEFT ATM KIOSK & SIDE PATH (-X, beside Building I; no parking sign or barrier)
     g_left = next(g for g in cs.GATES if g.id == "GATE_LEFT_ATM")
@@ -2673,6 +2708,48 @@ def verify_reopened_blend(
         fx0, fy0, _, fx1, fy1, _ = _world_bounds(present_objs["Landmark_Flagpole"])
         if fy0 < -11.2:
             errors.append(f"Reopened Landmark_Flagpole overlaps cross-campus road (y_min={fy0:.2f} < -11.2)")
+
+    # Verify reopened right parking ramp mesh endpoints & continuous slope (center & off-center, zero bump)
+    if "Ground_Campus_Base" in present_objs:
+        g_obj = present_objs["Ground_Campus_Base"]
+        g_mesh = g_obj.data
+        g_mw = g_obj.matrix_world
+        g_verts = [g_mw @ v.co for v in g_mesh.vertices]
+
+        def _max_ground_z_at(px: float, py: float) -> float | None:
+            best_z: float | None = None
+            eps = 1e-6
+            for poly in g_mesh.polygons:
+                pts = [g_verts[vi] for vi in poly.vertices]
+                if len(pts) < 3:
+                    continue
+                if px < min(p.x for p in pts) - eps or px > max(p.x for p in pts) + eps:
+                    continue
+                if py < min(p.y for p in pts) - eps or py > max(p.y for p in pts) + eps:
+                    continue
+                # Fan-triangulate convex quad/ngon and test 2D barycentric containment
+                p0 = pts[0]
+                for i in range(1, len(pts) - 1):
+                    p1, p2 = pts[i], pts[i + 1]
+                    det = (p1.y - p2.y) * (p0.x - p2.x) + (p2.x - p1.x) * (p0.y - p2.y)
+                    if abs(det) < 1e-10:
+                        continue
+                    w0 = ((p1.y - p2.y) * (px - p2.x) + (p2.x - p1.x) * (py - p2.y)) / det
+                    w1 = ((p2.y - p0.y) * (px - p2.x) + (p0.x - p2.x) * (py - p2.y)) / det
+                    w2 = 1.0 - w0 - w1
+                    if w0 >= -eps and w1 >= -eps and w2 >= -eps:
+                        z_hit = w0 * p0.z + w1 * p1.z + w2 * p2.z
+                        if best_z is None or z_hit > best_z:
+                            best_z = z_hit
+            return best_z
+
+        for sx in (46.8, 49.9, 53.0):
+            for sy, exp_z in ((-48.2, -0.08), (-47.7, -0.029), (-47.2, 0.022), (-45.0, 0.022)):
+                meas_z = _max_ground_z_at(sx, sy)
+                if meas_z is None or abs(meas_z - exp_z) > 1e-3:
+                    errors.append(
+                        f"Right parking ramp ground Z at ({sx:.1f}, {sy:.2f}) = {meas_z} != expected {exp_z:.3f}"
+                    )
 
     expected_cams = [c.name for c in cs.CAMERAS]
     scene_cams = [o.name for o in bpy.data.objects if o.type == "CAMERA"]

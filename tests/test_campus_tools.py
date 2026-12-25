@@ -37,6 +37,8 @@ class _RecordingBatch:
         self.invalid_ops: list[str] = []
         self.boxes: list[tuple[float, float, float, float, float, float, str]] = []
         self.oriented_boxes: list[tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float], str]] = []
+        self.cylinders: list[tuple[float, float, float, float, float, float, str]] = []
+        self.slope_wedges: list[tuple[float, float, float, float, float, float, float, str]] = []
         self.front_y_quads: list[tuple[float, float, float, float, float, str]] = []
         self.texts: list[str] = []
         self.stairs_count = 0
@@ -86,6 +88,25 @@ class _RecordingBatch:
             self.invalid_ops.append(
                 f"{self.name}: invalid cylinder z=({z0},{z1}) r=({r_bottom},{r_top}) seg={segments}"
             )
+        self.cylinders.append((cx, cy, z0, z1, r_bottom, r_top, mat))
+        self._record(mat)
+
+    def add_slope_wedge_y(
+        self,
+        x0: float,
+        x1: float,
+        y0: float,
+        y1: float,
+        z_bottom: float,
+        z_top_y0: float,
+        z_top_y1: float,
+        mat: str,
+    ) -> None:
+        if x1 <= x0 or y1 <= y0 or z_top_y0 <= z_bottom or z_top_y1 <= z_bottom:
+            self.invalid_ops.append(
+                f"{self.name}: invalid slope_wedge_y ({x0},{y0})->({x1},{y1}) z=({z_bottom},{z_top_y0},{z_top_y1})"
+            )
+        self.slope_wedges.append((x0, x1, y0, y1, z_bottom, z_top_y0, z_top_y1, mat))
         self._record(mat)
 
     def add_icosphere(
@@ -192,6 +213,8 @@ class _RecordingBatch:
             "invalid_ops": list(self.invalid_ops),
             "boxes": list(self.boxes),
             "oriented_boxes": list(self.oriented_boxes),
+            "cylinders": list(self.cylinders),
+            "slope_wedges": list(self.slope_wedges),
             "front_y_quads": list(self.front_y_quads),
             "texts": list(self.texts),
             "stairs_count": self.stairs_count,
@@ -409,7 +432,7 @@ class TestBuildCampusPortable(unittest.TestCase):
         self.assertGreater(marking_top, street_asphalt_top)
         self.assertGreater(promenade_top, internal_drive_top)
 
-        # Right Parking Gate (X=45.8..54.0): dropped curb + sloped apron ramp + continuous asphalt across sidewalk
+        # Right Parking Gate (X=45.8..54.0): explicit watertight wedge ramp with exact endpoints, continuous slope, and zero protrusions
         blocking_curb = [
             bx for bx in boxes
             if bx[6] == "Mat_Granite_Dark" and bx[5] > 0.0 and bx[1] <= -47.8 and bx[4] >= -48.2 and bx[0] < 54.0 and bx[3] > 45.8
@@ -420,12 +443,67 @@ class TestBuildCampusPortable(unittest.TestCase):
             if bx[6] == "Mat_Asphalt_Road" and bx[0] == 45.8 and bx[3] == 54.0
         ]
         self.assertEqual(len(right_drive), 1)
-        self.assertLessEqual(right_drive[0][1], -47.0, "Right parking driveway must continue across sidewalk")
-        apron_ramps = [
-            ob for ob in ground["oriented_boxes"]  # type: ignore[index]
-            if 48.0 <= ob[0][0] <= 52.0 and -48.2 <= ob[0][1] <= -47.2 and ob[2][0] > 1.0
+        self.assertAlmostEqual(right_drive[0][1], -47.20, places=6)
+        self.assertAlmostEqual(right_drive[0][5], 0.022, places=6)
+
+        # Must use explicit slope wedge starting at Y=-48.20 (1.00 m run -> exact 10.2% slope, NO rotated box ramp!)
+        self.assertEqual(ground["oriented_boxes"], [], "Ground_Campus_Base must use explicit wedge, not rotated box ramp")  # type: ignore[index]
+        wedges = ground["slope_wedges"]  # type: ignore[index]
+        self.assertEqual(len(wedges), 1, f"Expected 1 explicit parking apron wedge, got {wedges}")
+        wx0, wx1, wy0, wy1, wzb, wzt0, wzt1, _ = wedges[0]
+        self.assertEqual((wx0, wx1), (45.8, 54.0))
+        self.assertAlmostEqual(wy0, -48.20, places=6)
+        self.assertAlmostEqual(wy1, -47.20, places=6)
+        self.assertLess(wzb, -0.08)
+        self.assertAlmostEqual(wzt0, -0.08, places=6)
+        self.assertAlmostEqual(wzt1, 0.022, places=6)
+        self.assertAlmostEqual((wzt1 - wzt0) / (wy1 - wy0), 0.102, places=6)
+
+        # Sample surface elevation at center (49.9) and off-center (46.8, 53.0) across street -> wedge -> driveway
+        def _ground_top_z(px: float, py: float) -> float:
+            zs = [bx[5] for bx in boxes if bx[0] <= px <= bx[3] and bx[1] <= py <= bx[4]]
+            for x0, x1, y0, y1, _zb, zt0, zt1, _m in wedges:
+                if x0 <= px <= x1 and y0 <= py <= y1:
+                    t = (py - y0) / (y1 - y0)
+                    zs.append(zt0 + t * (zt1 - zt0))
+            return max(zs)
+
+        for sample_x in (46.8, 49.9, 53.0):
+            self.assertAlmostEqual(_ground_top_z(sample_x, -48.20), -0.08, places=6)
+            self.assertAlmostEqual(_ground_top_z(sample_x, -47.20), 0.022, places=6)
+            self.assertAlmostEqual(_ground_top_z(sample_x, -45.0), 0.022, places=6)
+            # Continuous monotonic 10.2% ramp with zero bump across 11 samples from Y=-48.20 to Y=-47.20
+            ramp_zs = [_ground_top_z(sample_x, -48.20 + 0.1 * k) for k in range(11)]
+            for k in range(len(ramp_zs) - 1):
+                self.assertGreater(ramp_zs[k + 1], ramp_zs[k])
+                self.assertAlmostEqual(ramp_zs[k + 1] - ramp_zs[k], 0.0102, places=6)
+
+        # Ensure NO object (incl raised red barrier arm!) obstructs the centered 2.5m wide x 2.1m high parking driveway
+        # Centerline X=49.9 -> clear corridor X=48.65..51.15 (and centered on gate X=50.0 -> 48.65..51.25), Y=-48.5..-40.0, Z<2.5
+        for obj in run1:
+            if obj["name"] == "Ground_Campus_Base":
+                continue
+            for bx in obj["boxes"]:  # type: ignore[index]
+                if bx[3] > 48.65 and bx[0] < 51.25 and bx[4] > -48.5 and bx[1] < -40.0 and bx[2] < 2.5:
+                    self.fail(f"{obj['name']} box obstructs centered 2.5m x 2.1m parking driveway: {bx}")
+            for ob in obj["oriented_boxes"]:  # type: ignore[index]
+                (ox, oy, oz), (sx_o, sy_o, sz_o), _rot, _m = ob
+                half_r = 0.5 * math.hypot(sx_o, sy_o, sz_o)
+                if ox + half_r > 48.65 and ox - half_r < 51.25 and oy + half_r > -48.5 and oy - half_r < -40.0 and oz - half_r < 2.5:
+                    self.fail(f"{obj['name']} oriented_box obstructs centered 2.5m x 2.1m parking driveway: {ob}")
+            for cy in obj["cylinders"]:  # type: ignore[index]
+                cx_c, cy_c, cz0, _cz1, rb, rt, _m = cy
+                r_max = max(rb, rt)
+                if cx_c + r_max > 48.65 and cx_c - r_max < 51.25 and cy_c + r_max > -48.5 and cy_c - r_max < -40.0 and cz0 < 2.5:
+                    self.fail(f"{obj['name']} cylinder obstructs centered 2.5m x 2.1m parking driveway: {cy}")
+
+        # Visible raised open red barrier arm must still be present at the right parking gate
+        gates_obj_for_arm = next(o for o in run1 if o["name"] == "Perimeter_Fence_and_Gates")
+        raised_arms = [
+            ob for ob in gates_obj_for_arm["oriented_boxes"]  # type: ignore[index]
+            if ob[3] == "Mat_Sign_Red" and ob[0][0] > 51.5 and ob[1][2] >= 2.0
         ]
-        self.assertEqual(len(apron_ramps), 1, "Expected sloped dropped-curb apron ramp at right parking gate")
+        self.assertEqual(len(raised_arms), 1, f"Expected visible raised open red barrier arm, got {raised_arms}")
 
         for i, a in enumerate(boxes):
             for c in boxes[i + 1 :]:
