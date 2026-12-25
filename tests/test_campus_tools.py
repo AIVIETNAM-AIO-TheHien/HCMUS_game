@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import ast
+import json
 import math
 from pathlib import Path
 import py_compile
+import re
+import struct
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -32,6 +35,7 @@ class _RecordingBatch:
         self.primitive_count = 0
         self.invalid_ops: list[str] = []
         self.boxes: list[tuple[float, float, float, float, float, float, str]] = []
+        self.texts: list[str] = []
 
     def _record(self, mat: str, count: int = 1) -> None:
         if mat not in self.materials:
@@ -143,6 +147,23 @@ class _RecordingBatch:
             self.invalid_ops.append(f"{self.name}: invalid block letter {letter}")
         self._record(mat, 3)
 
+    def add_block_text(
+        self,
+        text: str,
+        center: tuple[float, float, float],
+        facing: str,
+        char_size: float,
+        char_step: float,
+        depth: float,
+        mat: str,
+    ) -> None:
+        if not text or char_size <= 0.0 or char_step <= 0.0 or depth <= 0.0:
+            self.invalid_ops.append(f"{self.name}: invalid block text '{text}'")
+        self.texts.append(text.upper())
+        for ch in text:
+            if ch != " ":
+                self.add_block_letter(ch, center, facing, char_size, depth, mat)
+
     def finalize(self, collection: list[object]) -> dict[str, object]:
         summary = {
             "name": self.name,
@@ -150,6 +171,7 @@ class _RecordingBatch:
             "primitive_count": self.primitive_count,
             "invalid_ops": list(self.invalid_ops),
             "boxes": list(self.boxes),
+            "texts": list(self.texts),
         }
         collection.append(summary)
         return summary
@@ -313,7 +335,7 @@ class TestBuildCampusPortable(unittest.TestCase):
                 b = cs.BUILDINGS_BY_ID
                 bc.build_corridor_academic_building(b["F"], mats, col, "-Y", has_f_central_portal=True, badge_letter="F")
                 bc.build_corridor_academic_building(b["B"], mats, col, "+X", has_corridor_flags=True, badge_letter="B")
-                bc.build_corridor_academic_building(b["C"], mats, col, "-X", has_south_glass_stair=True, badge_letter="C")
+                bc.build_corridor_academic_building(b["C"], mats, col, "+X", has_south_glass_stair=True, badge_letter="C")
                 bc.build_cb_vault_canopy(mats, col)
                 bc.build_building_A(mats, col)
                 bc.build_corridor_academic_building(b["E"], mats, col, "-X", has_west_glass_stair=True, badge_letter="E")
@@ -368,12 +390,186 @@ class TestBuildCampusPortable(unittest.TestCase):
                     f"Coplanar overlapping ground boxes: {a} vs {c}",
                 )
 
+        # Regression guard (Finding 6): no coplanar roof-top overlaps on IT Center or Building I
+        for bname, bid in (("Building_ITCenter", "IT"), ("Building_I", "I")):
+            bobj = next(o for o in run1 if o["name"] == bname)
+            roof_h = cs.BUILDINGS_BY_ID[bid].height
+            top_boxes = [bx for bx in bobj["boxes"] if abs(bx[5] - roof_h) < 1e-3]  # type: ignore[index]
+            for i, a in enumerate(top_boxes):
+                for c in top_boxes[i + 1 :]:
+                    ox = min(a[3], c[3]) - max(a[0], c[0])
+                    oy = min(a[4], c[4]) - max(a[1], c[1])
+                    self.assertFalse(
+                        ox > 1e-4 and oy > 1e-4,
+                        f"{bname} coplanar overlapping boxes at roof z={roof_h}: {a} vs {c}",
+                    )
+
+        # Regression guard (Finding 2): Gate 227 has open sky over main bay & readable 3D '227' + 'HCMUS' mesh text
+        gates_obj = next(o for o in run1 if o["name"] == "Perimeter_Fence_and_Gates")
+        self.assertIn("227", gates_obj["texts"])  # type: ignore[operator]
+        self.assertIn("HCMUS", gates_obj["texts"])  # type: ignore[operator]
+        self.assertIn("ATM", gates_obj["texts"])  # type: ignore[operator]
+        overhead_spanning = [
+            bx for bx in gates_obj["boxes"]  # type: ignore[index]
+            if bx[0] < -1.5 and bx[3] > 5.0 and bx[2] >= 3.0
+        ]
+        self.assertEqual(overhead_spanning, [], f"Main Gate 227 must stay open-top, found: {overhead_spanning}")
+
+        # Regression guard (Finding 3): Building C open corridor columns sit on +X side facing C-B vault
+        bldg_c = next(o for o in run1 if o["name"] == "Building_C")
+        c_spec = cs.BUILDINGS_BY_ID["C"]
+        plus_x_cols = [
+            bx for bx in bldg_c["boxes"]  # type: ignore[index]
+            if bx[0] >= c_spec.x1 - 0.6 and bx[3] <= c_spec.x1 + 0.1 and (bx[5] - bx[2]) > 15.0
+        ]
+        self.assertGreaterEqual(len(plus_x_cols), 5, "Building C must have open corridor columns on +X facing C-B vault")
+
+        # Regression guard (QA Fidelity): Building A uses shallow dark upper roof + terracotta-red lower awnings
+        bldg_a = next(o for o in run1 if o["name"] == "Building_A")
+        self.assertIn("Mat_Roof_Dark_A", bldg_a["materials"])  # type: ignore[operator]
+        self.assertIn("Mat_Terracotta_Roof", bldg_a["materials"])  # type: ignore[operator]
+
+        # Regression guard: measured box bounds (incl. eaves/stairs/breezeways) satisfy reopened .blend ordering checks
+        def _box_bounds(obj_name: str) -> tuple[float, float, float, float, float, float]:
+            obj = next(o for o in run1 if o["name"] == obj_name)
+            bxs = obj["boxes"]  # type: ignore[index]
+            return (
+                min(x[0] for x in bxs),
+                min(x[1] for x in bxs),
+                min(x[2] for x in bxs),
+                max(x[3] for x in bxs),
+                max(x[4] for x in bxs),
+                max(x[5] for x in bxs),
+            )
+
+        b_i = _box_bounds("Building_I")
+        b_gd1 = _box_bounds("Building_GD1")
+        b_it = _box_bounds("Building_ITCenter")
+        b_f = _box_bounds("Building_F")
+        b_gd2 = _box_bounds("Building_GD2")
+        self.assertLess(b_i[3], b_gd1[0])
+        self.assertLess(b_gd1[0], b_it[0])
+        self.assertGreater(b_i[5], max(b_gd1[5], b_it[5], b_f[5], b_gd2[5]))
+        self.assertGreater(b_gd2[1], b_f[4], f"GD2 y_min {b_gd2[1]:.2f} overlaps F y_max {b_f[4]:.2f}")
+        for spec in cs.BUILDINGS:
+            bb = _box_bounds(spec.object_name)
+            cx, cy = 0.5 * (bb[0] + bb[3]), 0.5 * (bb[1] + bb[4])
+            self.assertLessEqual(abs(cx - spec.center[0]), 4.0, f"{spec.object_name} center_x drift")
+            self.assertLessEqual(abs(cy - spec.center[1]), 4.0, f"{spec.object_name} center_y drift")
+
+    def test_glb_and_png_artifact_validators_catch_corrupt_and_clipped_files(self) -> None:
+        def _make_glb(xmag: float, ymag: float) -> bytes:
+            gltf = {
+                "asset": {"version": "2.0"},
+                "meshes": [{"name": "m0"}],
+                "materials": [{"name": "mat0"}],
+                "cameras": [
+                    {
+                        "name": "Cam_TopView_Plan",
+                        "type": "orthographic",
+                        "orthographic": {"xmag": xmag, "ymag": ymag, "znear": 0.2, "zfar": 1000.0},
+                    }
+                ],
+                "nodes": [
+                    *({"name": b.object_name} for b in cs.BUILDINGS),
+                    {"name": "Cam_TopView_Plan", "camera": 0, "translation": [1.0, 195.0, -1.5]},
+                ],
+            }
+            json_bytes = json.dumps(gltf).encode("utf-8")
+            while len(json_bytes) % 4 != 0:
+                json_bytes += b" "
+            bin_bytes = b"\x00\x00\x00\x00"
+            total_len = 12 + 8 + len(json_bytes) + 8 + len(bin_bytes)
+            return (
+                struct.pack("<4sII", b"glTF", 2, total_len)
+                + struct.pack("<I4s", len(json_bytes), b"JSON")
+                + json_bytes
+                + struct.pack("<I4s", len(bin_bytes), b"BIN\x00")
+                + bin_bytes
+            )
+
+        def _make_png(width: int, height: int) -> bytes:
+            ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+            return (
+                b"\x89PNG\r\n\x1a\n"
+                + struct.pack(">I4s", 13, b"IHDR") + ihdr + b"\x00\x00\x00\x00"
+                + struct.pack(">I4s", 4, b"IDAT") + b"data" + b"\x00\x00\x00\x00"
+                + struct.pack(">I4s", 0, b"IEND") + b"\x00\x00\x00\x00"
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            # Corrupt text files must fail validation (Finding 4)
+            bad_glb = p / "bad.glb"
+            bad_glb.write_text("corrupt text", encoding="utf-8")
+            errs, _ = bc.validate_glb_artifact(bad_glb)
+            self.assertTrue(errs)
+
+            bad_png = p / "bad.png"
+            bad_png.write_text("corrupt png", encoding="utf-8")
+            perrs, _ = bc.validate_png_artifact(bad_png)
+            self.assertTrue(perrs)
+
+            # Clipped 16:9 GLB top camera (old ymag=51.75) must FAIL (Finding 1)
+            clipped_glb = p / "clipped.glb"
+            clipped_glb.write_bytes(_make_glb(92.0, 51.75))
+            errs, _ = bc.validate_glb_artifact(clipped_glb)
+            self.assertTrue(any("Y coverage" in e for e in errs), errs)
+
+            # Fixed 16:9 GLB top camera (xmag=121.0, ymag=68.0625) must PASS
+            good_glb = p / "good.glb"
+            good_glb.write_bytes(_make_glb(121.0, 68.0625))
+            errs, info = bc.validate_glb_artifact(good_glb)
+            self.assertEqual(errs, [], errs)
+            self.assertIn("glb_top_cam_coverage", info)
+
+            # Valid PNG passes, undersized PNG fails
+            good_png = p / "good.png"
+            good_png.write_bytes(_make_png(1920, 1080))
+            perrs, pinfo = bc.validate_png_artifact(good_png)
+            self.assertEqual(perrs, [])
+            self.assertEqual((pinfo["width"], pinfo["height"]), (1920, 1080))
+
+            tiny_png = p / "tiny.png"
+            tiny_png.write_bytes(_make_png(64, 64))
+            perrs, _ = bc.validate_png_artifact(tiny_png)
+            self.assertTrue(perrs)
+
+    def test_docs_blender_cli_commands_include_python_exit_code_1(self) -> None:
+        # Regression guard (Finding 5): every Blender --python command in docs/docstring must pass --python-exit-code 1
+        files = [
+            ROOT / "README.md",
+            ROOT / "docs" / "CAMPUS_SURVEY.md",
+            ROOT / "docs" / "plans" / "active" / "campus-nvc-blockout.md",
+            BLOCKOUT_DIR / "build_campus.py",
+        ]
+        for fpath in files:
+            text = fpath.read_text(encoding="utf-8")
+            # Match single-line or line-continued blender.exe invocations
+            for m in re.finditer(r"blender\.exe[^\n]*(?:\^\r?\n[^\n]*)?", text):
+                cmd = m.group(0)
+                if "--python " in cmd:
+                    self.assertIn("--python-exit-code 1", cmd, f"{fpath.name} missing --python-exit-code 1: {cmd}")
+                    self.assertLess(
+                        cmd.index("--python-exit-code 1"),
+                        cmd.index("--python "),
+                        f"{fpath.name}: --python-exit-code 1 must precede --python: {cmd}",
+                    )
+
 
 class TestCampusMcpServer(unittest.TestCase):
     def test_local_mcp_smoke_passes(self) -> None:
         report = smoke_test_mcp.run_local_query_smoke()
         self.assertTrue(report["ok"])
         self.assertEqual(report["buildings_count"], 12)
+        self.assertEqual(report["tools_called_count"], 8)
+
+    def test_stdio_mcp_smoke_invokes_all_8_tools(self) -> None:
+        # Regression guard (Finding 7): run_stdio_mcp_smoke must explicitly invoke all 8 READ_ONLY_TOOL_NAMES
+        src = (BLOCKOUT_DIR / "smoke_test_mcp.py").read_text(encoding="utf-8")
+        stdio_fn_src = src[src.index("async def run_stdio_mcp_smoke"):]
+        for tool_name in srv.READ_ONLY_TOOL_NAMES:
+            self.assertIn(f'"{tool_name}"', stdio_fn_src, f"run_stdio_mcp_smoke missing tool call: {tool_name}")
 
     def test_mcp_server_is_strictly_read_only_and_fixed_queries(self) -> None:
         self.assertEqual(len(srv.READ_ONLY_TOOL_NAMES), 8)

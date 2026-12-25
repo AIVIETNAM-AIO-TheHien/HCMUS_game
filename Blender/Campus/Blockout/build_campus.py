@@ -6,13 +6,13 @@ VNU-HCM University of Science (227 Nguyen Van Cu) campus directly from
 keep object counts low (~25 objects) and CPU Cycles rendering fast.
 
 Example usage (from repository root):
-    & "E:\\Blender 5.3\\blender.exe" --background --factory-startup ^
+    & "E:\\Blender 5.3\\blender.exe" --background --factory-startup --python-exit-code 1 ^
         --python Blender/Campus/Blockout/build_campus.py -- --smoke
 
-    & "E:\\Blender 5.3\\blender.exe" --background --factory-startup ^
+    & "E:\\Blender 5.3\\blender.exe" --background --factory-startup --python-exit-code 1 ^
         --python Blender/Campus/Blockout/build_campus.py
 
-    & "E:\\Blender 5.3\\blender.exe" --background --factory-startup ^
+    & "E:\\Blender 5.3\\blender.exe" --background --factory-startup --python-exit-code 1 ^
         --python Blender/Campus/Blockout/build_campus.py -- --verify-only
 """
 
@@ -23,6 +23,7 @@ import json
 import math
 from pathlib import Path
 import random
+import struct
 import sys
 from typing import Any
 
@@ -54,6 +55,7 @@ MATERIAL_SPECS: dict[str, dict[str, Any]] = {
     "Mat_Cream_Light": {"color": (0.85, 0.79, 0.67, 1.0), "roughness": 0.72, "metallic": 0.0},
     "Mat_Indochine_Yellow": {"color": (0.82, 0.70, 0.43, 1.0), "roughness": 0.76, "metallic": 0.0},
     "Mat_Terracotta_Roof": {"color": (0.49, 0.14, 0.08, 1.0), "roughness": 0.62, "metallic": 0.0},
+    "Mat_Roof_Dark_A": {"color": (0.17, 0.14, 0.13, 1.0), "roughness": 0.68, "metallic": 0.04},
     "Mat_Coral_Red_I": {"color": (0.68, 0.21, 0.12, 1.0), "roughness": 0.58, "metallic": 0.0},
     "Mat_Fin_Red_GD1": {"color": (0.58, 0.15, 0.11, 1.0), "roughness": 0.60, "metallic": 0.0},
     "Mat_Maroon_Canopy": {"color": (0.36, 0.07, 0.08, 1.0), "roughness": 0.50, "metallic": 0.05},
@@ -475,13 +477,24 @@ class MeshBatch:
         depth: float,
         mat: str,
     ) -> None:
-        """Build a crisp, legible 3D architectural building letter badge (A, B, C, E, F, H, I)."""
-        # Normalized strokes in [-0.5..0.5] x [-0.5..0.5]: (u0, v0, u1, v1)
+        """Build a crisp, legible 3D architectural mesh glyph (digits & campus signage letters)."""
+        # Normalized strokes in [-0.45..0.45] x [-0.50..0.50]: (u0, v0, u1, v1)
         t = 0.18
         strokes_map: dict[str, list[tuple[float, float, float, float]]] = {
+            "2": [
+                (-0.40, 0.34, 0.40, 0.50),
+                (0.22, 0.00, 0.40, 0.50),
+                (-0.40, -0.08, 0.40, 0.08),
+                (-0.40, -0.50, -0.22, 0.08),
+                (-0.40, -0.50, 0.40, -0.34),
+            ],
+            "7": [
+                (-0.40, 0.34, 0.40, 0.50),
+                (0.20, -0.50, 0.40, 0.50),
+            ],
             "A": [
-                (-0.42, -0.5, -0.42 + t, 0.45),
-                (0.42 - t, -0.5, 0.42, 0.45),
+                (-0.42, -0.50, -0.42 + t, 0.46),
+                (0.42 - t, -0.50, 0.42, 0.46),
                 (-0.42, 0.32, 0.42, 0.50),
                 (-0.32, -0.06, 0.32, 0.10),
             ],
@@ -494,9 +507,9 @@ class MeshBatch:
                 (0.24, -0.46, 0.42, -0.02),
             ],
             "C": [
-                (-0.42, -0.50, -0.42 + t, 0.50),
-                (-0.42, 0.33, 0.42, 0.50),
-                (-0.42, -0.50, 0.42, -0.33),
+                (-0.40, -0.50, -0.40 + t, 0.50),
+                (-0.40, 0.34, 0.40, 0.50),
+                (-0.40, -0.50, 0.40, -0.34),
             ],
             "E": [
                 (-0.42, -0.50, -0.42 + t, 0.50),
@@ -510,14 +523,37 @@ class MeshBatch:
                 (-0.42, -0.04, 0.28, 0.12),
             ],
             "H": [
-                (-0.42, -0.50, -0.42 + t, 0.50),
-                (0.42 - t, -0.50, 0.42, 0.50),
-                (-0.42, -0.08, 0.42, 0.08),
+                (-0.40, -0.50, -0.40 + t, 0.50),
+                (0.40 - t, -0.50, 0.40, 0.50),
+                (-0.40, -0.08, 0.40, 0.08),
             ],
             "I": [
                 (-0.34, 0.34, 0.34, 0.50),
                 (-0.10, -0.50, 0.10, 0.50),
                 (-0.34, -0.50, 0.34, -0.34),
+            ],
+            "M": [
+                (-0.44, -0.50, -0.26, 0.50),
+                (0.26, -0.50, 0.44, 0.50),
+                (-0.44, 0.32, -0.04, 0.50),
+                (0.04, 0.32, 0.44, 0.50),
+                (-0.10, -0.08, 0.10, 0.42),
+            ],
+            "S": [
+                (-0.40, 0.34, 0.40, 0.50),
+                (-0.40, 0.00, -0.22, 0.50),
+                (-0.40, -0.08, 0.40, 0.08),
+                (0.22, -0.50, 0.40, 0.08),
+                (-0.40, -0.50, 0.40, -0.34),
+            ],
+            "T": [
+                (-0.42, 0.34, 0.42, 0.50),
+                (-0.10, -0.50, 0.10, 0.50),
+            ],
+            "U": [
+                (-0.40, -0.50, -0.22, 0.50),
+                (0.22, -0.50, 0.40, 0.50),
+                (-0.40, -0.50, 0.40, -0.34),
             ],
         }
         cx, cy, cz = center
@@ -525,13 +561,43 @@ class MeshBatch:
             su0, su1 = u0 * size, u1 * size
             sv0, sv1 = v0 * size, v1 * size
             if facing == "-Y":
-                self.add_box(cx + su0, cy - depth, cz + sv0, cx + su1, cy + 0.04, cz + sv1, mat)
+                self.add_box(cx + su0, cy - depth, cz + sv0, cx + su1, cy + 0.02, cz + sv1, mat)
             elif facing == "+Y":
-                self.add_box(cx - su1, cy - 0.04, cz + sv0, cx - su0, cy + depth, cz + sv1, mat)
+                self.add_box(cx - su1, cy - 0.02, cz + sv0, cx - su0, cy + depth, cz + sv1, mat)
             elif facing == "+X":
-                self.add_box(cx - 0.04, cy + su0, cz + sv0, cx + depth, cy + su1, cz + sv1, mat)
+                self.add_box(cx - 0.02, cy + su0, cz + sv0, cx + depth, cy + su1, cz + sv1, mat)
             elif facing == "-X":
-                self.add_box(cx - depth, cy - su1, cz + sv0, cx + 0.04, cy - su0, cz + sv1, mat)
+                self.add_box(cx - depth, cy - su1, cz + sv0, cx + 0.02, cy - su0, cz + sv1, mat)
+
+    def add_block_text(
+        self,
+        text: str,
+        center: tuple[float, float, float],
+        facing: str,
+        char_size: float,
+        char_step: float,
+        depth: float,
+        mat: str,
+    ) -> None:
+        """Place a centered horizontal line of readable 3D architectural mesh lettering."""
+        chars = list(text.upper())
+        if not chars:
+            return
+        total_span = (len(chars) - 1) * char_step
+        cx, cy, cz = center
+        for idx, ch in enumerate(chars):
+            if ch == " ":
+                continue
+            offset = -0.5 * total_span + idx * char_step
+            if facing == "-Y":
+                pos = (cx + offset, cy, cz)
+            elif facing == "+Y":
+                pos = (cx - offset, cy, cz)
+            elif facing == "+X":
+                pos = (cx, cy + offset, cz)
+            else:
+                pos = (cx, cy - offset, cz)
+            self.add_block_letter(ch, pos, facing, char_size, depth, mat)
 
     def finalize(self, collection: Any) -> Any:
         """Convert accumulated BMesh into a clean, single Blender object linked to ``collection``."""
@@ -670,13 +736,13 @@ def build_building_I(materials: dict[str, Any], col: Any) -> Any:
     # 1. Granite base plinth
     b.add_box(x0 - 0.25, y0 - 0.25, 0.0, x1 + 0.25, y1 + 0.25, 1.35, "Mat_Granite_Dark")
 
-    # 2. Recessed main structural core (slightly inset behind window bands/spandrels)
-    b.add_box(x0 + 0.35, y0 + 0.45, 1.35, x1 - 0.35, y1 - 0.45, h - 1.2, "Mat_Cream_Plaster")
+    # 2. Recessed main structural core (terminates cleanly at underside of roof crown h-1.35)
+    b.add_box(x0 + 0.35, y0 + 0.45, 1.35, x1 - 0.35, y1 - 0.45, h - 1.35, "Mat_Cream_Plaster")
 
-    # 3. Coral-red vertical end accent piers (visible in video & IMG_7877.HEIC)
+    # 3. Coral-red vertical end accent piers (terminate cleanly at h-1.35 -> zero roof parapet overlap)
     pier_w = 2.4
     for px0, px1 in ((x0, x0 + pier_w), (x1 - pier_w, x1)):
-        b.add_box(px0, y0 - 0.15, 1.35, px1, y1 + 0.15, h - 0.6, "Mat_Coral_Red_I")
+        b.add_box(px0, y0 - 0.15, 1.35, px1, y1 + 0.15, h - 1.35, "Mat_Coral_Red_I")
 
     # 4. Monumental double-height front entrance portico (south face, centered)
     port_x0, port_x1 = cx - 9.2, cx + 9.2
@@ -742,9 +808,9 @@ def build_building_I(materials: dict[str, Any], col: Any) -> Any:
                 "Mat_Glass_Dark", "Mat_Bronze_Frame", "Mat_Cream_Light", ledge_depth=0.35
             )
 
-    # Subtle vertical pilaster ribs dividing the main south tower into 3 crisp bays
+    # Subtle vertical pilaster ribs dividing the main south tower into 3 crisp bays (end cleanly at roof crown)
     for px in (port_x0 - 0.25, port_x1 + 0.25):
-        b.add_box(px - 0.35, y0 - 0.28, 9.8, px + 0.35, y0 + 0.45, h - 0.4, "Mat_Cream_Light")
+        b.add_box(px - 0.35, y0 - 0.28, 9.8, px + 0.35, y0 + 0.45, h - 1.35, "Mat_Cream_Light")
 
     # North ground blue-and-white Campus Innovation banner (observed in IMG_7877.HEIC)
     b.add_box(x0 + 5.0, y1 + 0.08, 1.5, x1 - 5.0, y1 + 0.22, 3.3, "Mat_Banner_Sky")
@@ -878,11 +944,11 @@ def build_building_it_center(materials: dict[str, Any], col: Any) -> Any:
         _add_window_ribbon_x(b, y0 + 1.4, y1 - 1.4, x0, zf + 0.95, zf + floor_h - 0.15, -1.0, 2.5, "Mat_Glass_IT_Blue", "Mat_Bronze_Frame", "Mat_IT_Facade", 0.32)
         _add_window_ribbon_x(b, y0 + 1.8, y1 - 1.8, x1, zf + 0.95, zf + floor_h - 0.15, +1.0, 2.8, "Mat_Glass_IT_Blue", "Mat_Bronze_Frame")
 
-    # Vertical modern pilasters on west & south facades
+    # Vertical modern pilasters on west & south facades (terminate cleanly at roof fascia h-0.85 -> zero coplanar overlap!)
     for vy in (y0 + 1.2, y0 + 9.5, y0 + 19.5, y1 - 1.2):
-        b.add_box(x0 - 0.28, vy - 0.32, 0.8, x0 + 0.25, vy + 0.32, h, "Mat_Crisp_White")
+        b.add_box(x0 - 0.28, vy - 0.32, 0.8, x0 + 0.25, vy + 0.32, h - 0.85, "Mat_Crisp_White")
     for vx in (x0 + 1.0, 0.5 * (x0 + x1), x1 - 1.0):
-        b.add_box(vx - 0.32, y0 - 0.28, 0.8, vx + 0.32, y0 + 0.25, h, "Mat_Crisp_White")
+        b.add_box(vx - 0.32, y0 - 0.28, 0.8, vx + 0.32, y0 + 0.25, h - 0.85, "Mat_Crisp_White")
 
     # South-west entrance canopy + HCMUS blue accent + steps
     b.add_box(x0 - 1.8, y0 - 1.6, 4.1, x1 - 3.5, y0 + 0.4, 4.7, "Mat_Crisp_White")
@@ -958,8 +1024,8 @@ def build_building_A(materials: dict[str, Any], col: Any) -> Any:
             b.add_box(wx - 0.74, y0 - 0.18, z_lo - 0.12, wx + 0.74, y0 + 0.05, z_lo, "Mat_Crisp_White")
             b.add_box(wx - 0.65, y1 - 0.15, z_lo, wx + 0.65, y1 + 0.10, z_hi, "Mat_Shutter_Dark")
 
-    # Main pitched terracotta hip roof with deep Indochine overhanging eaves
-    b.add_hip_roof(x0, y0, x1, y1, eave_z, ridge_h, overhang=1.45, mat_tile="Mat_Terracotta_Roof", mat_fascia="Mat_Bronze_Frame", eave_thick=0.22)
+    # Main shallow dark Indochine hip roof (IMG_7886 / IMG_7889) contrasting with red lower awnings
+    b.add_hip_roof(x0, y0, x1, y1, eave_z, ridge_h, overhang=1.45, mat_tile="Mat_Roof_Dark_A", mat_fascia="Mat_Bronze_Frame", eave_thick=0.22)
 
     # Signature triangular white/cream timber roof eave brackets (IMG_7886 / IMG_7899)
     n_brk = 14
@@ -1090,6 +1156,10 @@ def build_corridor_academic_building(
             gz = 0.8 + fl * (floor_h * 0.5)
             if gz < h - 1.2:
                 b.add_box(sx0, y0 - 0.20, gz - 0.05, sx1, y0 + 0.10, gz + 0.05, "Mat_Bronze_Frame")
+        # Inner C Courtyard (-X) facade rhythm: structural pilasters & ground walkway curb facing Canteen/H
+        b.add_box(x0 - 0.55, y0 + 3.2, 0.0, x0 - 0.10, y1 - 2.2, 0.25, "Mat_Paving_Light")
+        for py in (-4.0, 4.0, 12.0, 20.0, 28.0):
+            b.add_box(x0 - 0.26, py - 0.24, 0.35, x0 + 0.08, py + 0.24, h - 0.95, "Mat_Cream_Light")
 
     if has_west_glass_stair:
         # Full-height bronze-framed vertical stairwell on Building E facing A–E alley (IMG_7898 / IMG_7901)
@@ -1258,11 +1328,11 @@ def build_building_GD2(materials: dict[str, Any], col: Any) -> Any:
         fx = x0 + 1.2 + (x1 - x0 - 2.4) * (i / float(n_fins))
         b.add_box(fx - 0.08, y0 - 0.45, 1.5, fx + 0.08, y0 + 0.20, h - 2.0, "Mat_Fin_Red_GD1")
 
-    # Covered breezeway connecting south face of GD2 (y=49) to north face of Building F (y=47)
-    b.add_box(-55.5, 47.0, 0.0, -50.5, y0, 0.20, "Mat_Paving_Light")
-    b.add_box(-55.8, 47.0, 3.45, -50.2, y0 + 0.2, 3.85, "Mat_Cream_Light")
+    # Covered breezeway connecting south face of GD2 (y=49.0) toward north face of F (clears F's north eaves at y=47.36)
+    b.add_box(-55.5, 47.42, 0.0, -50.5, y0, 0.20, "Mat_Paving_Light")
+    b.add_box(-55.8, 47.42, 3.45, -50.2, y0 + 0.2, 3.85, "Mat_Cream_Light")
     for cx in (-55.4, -50.6):
-        b.add_box(cx - 0.16, 47.7, 0.20, cx + 0.16, 48.1, 3.45, "Mat_Cream_Plaster")
+        b.add_box(cx - 0.16, 47.95, 0.20, cx + 0.16, 48.35, 3.45, "Mat_Cream_Plaster")
 
     return b.finalize(col)
 
@@ -1304,15 +1374,17 @@ def build_site_and_roads(materials: dict[str, Any], col: Any) -> Any:
     b.add_box(45.8, -43.0, -0.02, 54.0, 45.0, 0.022, "Mat_Asphalt_Road")
     # Cross-Campus Spine Road (cleanly meets Right Parking Drive at X=45.8 with zero overlap!)
     b.add_box(-56.5, -18.5, -0.02, 45.8, -11.2, 0.022, "Mat_Asphalt_Road")
-    # B–A Courtyard Loop Drive (cleanly meets Spine Road at Y=-11.2 with zero overlap!)
-    b.add_box(-3.2, -11.2, -0.02, 13.2, 34.0, 0.022, "Mat_Asphalt_Road")
+    # B–A Courtyard Loop Drive (starts cleanly past the Flagpole entry apron at Y=-4.2)
+    b.add_box(-3.2, -4.2, -0.02, 13.2, 34.0, 0.022, "Mat_Asphalt_Road")
 
-    # 4. Crisp Light-Granite Pedestrian Routes (proud of drives at Z=0.055 for zero Z-fighting!)
-    # Central Ceremonial Main Gate Promenade (X = 1.0..9.0, Y = -43..-10.5)
-    b.add_box(1.0, -43.0, 0.00, 9.0, -10.5, 0.055, "Mat_Paving_Light")
+    # 4. Crisp Light-Granite Pedestrian Routes (proud of drives -> zero Z-fighting!)
+    # Central Ceremonial Main Gate Promenade (X = 1.0..9.0, ends cleanly at Cross-Campus Spine Road Y=-18.5)
+    b.add_box(1.0, -43.0, 0.00, 9.0, -18.5, 0.055, "Mat_Paving_Light")
     # Decorative subtle dark granite border strips flanking the Main Gate Promenade
-    b.add_box(0.85, -43.0, 0.00, 1.12, -15.5, 0.062, "Mat_Granite_Dark")
-    b.add_box(8.88, -43.0, 0.00, 9.15, -15.5, 0.062, "Mat_Granite_Dark")
+    b.add_box(0.85, -43.0, 0.00, 1.12, -18.5, 0.062, "Mat_Granite_Dark")
+    b.add_box(8.88, -43.0, 0.00, 9.15, -18.5, 0.062, "Mat_Granite_Dark")
+    # Ceremonial Flagpole Entry Apron just INSIDE B–A Courtyard mouth (clear of cross road Y=-18.5..-11.2!)
+    b.add_box(-3.2, -11.2, 0.00, 13.2, -4.2, 0.048, "Mat_Paving_Light")
     # Left ATM & Side Pedestrian Path (-X, beside Building I toward Canteen; no parking drive)
     b.add_box(-56.5, -43.0, 0.00, -49.0, -14.0, 0.048, "Mat_Paving_Light")
     # Front Building I grand forecourt paving
@@ -1360,11 +1432,11 @@ def build_gates_and_fence(materials: dict[str, Any], col: Any) -> Any:
     b = MeshBatch("Perimeter_Fence_and_Gates", materials)
     y_f = -43.0
 
-    # Front street fence segments (openings: Left ATM/side path -53, Main Gate +5, Right Parking Gate +50)
+    # Front street fence segments (openings: Left ATM -53, Open-top Main Gate 227 -3.9..13.6, Right Parking Gate +50)
     fence_spans = [
         (-72.0, -56.0),
-        (-50.0, -2.2),
-        (12.2, 45.8),
+        (-50.0, -3.9),
+        (13.6, 45.8),
         (54.2, 72.0),
     ]
     for fx0, fx1 in fence_spans:
@@ -1390,27 +1462,48 @@ def build_gates_and_fence(materials: dict[str, Any], col: Any) -> Any:
     b.add_box(71.8, -43.0, 0.0, 72.2, 61.5, 2.4, "Mat_Cream_Light")
     b.add_box(-72.2, 61.2, 0.0, 72.2, 61.6, 2.4, "Mat_Cream_Light")
 
-    # 1. Iconic MAIN GATE 227 NGUYEN VAN CU (center X = +5.0; white portal + HCMUS royal-blue panel)
-    g_main = next(g for g in cs.GATES if g.id == "GATE_MAIN")
-    gx = g_main.x_center
-    gw = g_main.width
-    b.add_box(gx - gw * 0.5 - 0.9, y_f - 0.65, 0.0, gx - gw * 0.5 + 0.75, y_f + 0.65, 5.15, "Mat_Crisp_White")
-    b.add_box(gx + gw * 0.5 - 0.75, y_f - 0.65, 0.0, gx + gw * 0.5 + 0.9, y_f + 0.65, 5.15, "Mat_Crisp_White")
-    b.add_box(gx - 4.1, y_f - 0.38, 0.0, gx - 3.45, y_f + 0.38, 4.95, "Mat_Crisp_White")
-    b.add_box(gx + 3.45, y_f - 0.38, 0.0, gx + 4.1, y_f + 0.38, 4.95, "Mat_Crisp_White")
-    b.add_box(gx - gw * 0.5 - 1.5, y_f - 1.35, 4.85, gx + gw * 0.5 + 1.5, y_f + 1.35, 5.75, "Mat_Crisp_White")
-    b.add_box(gx - gw * 0.5 - 1.65, y_f - 1.45, 5.65, gx + gw * 0.5 + 1.65, y_f + 1.45, 5.85, "Mat_Paving_Light")
-    # Royal-blue HCMUS fascia sign panel (bold & clearly legible from elevated 3/4 street view) + crisp white lettering bars
-    b.add_box(gx - 6.6, y_f - 1.56, 4.86, gx + 6.6, y_f - 1.28, 5.88, "Mat_HCMUS_Blue")
-    b.add_box(gx - 5.5, y_f - 1.62, 5.42, gx + 5.5, y_f - 1.52, 5.66, "Mat_Crisp_White")
-    b.add_box(gx - 3.8, y_f - 1.62, 5.06, gx + 3.8, y_f - 1.52, 5.24, "Mat_Crisp_White")
-    # Blue address plaque '227' on left gate pier
-    b.add_box(gx - gw * 0.5 - 0.65, y_f - 0.72, 2.55, gx - gw * 0.5 + 0.50, y_f - 0.62, 3.25, "Mat_HCMUS_Blue")
-    b.add_box(gx - gw * 0.5 - 0.45, y_f - 0.76, 2.78, gx - gw * 0.5 + 0.30, y_f - 0.70, 3.02, "Mat_Crisp_White")
-    # Security guard house tucked behind right pier
-    b.add_box(gx + gw * 0.5 + 0.4, y_f + 0.65, 0.0, gx + gw * 0.5 + 2.8, y_f + 2.95, 2.85, "Mat_Crisp_White")
-    b.add_box(gx + gw * 0.5 + 0.32, y_f + 0.95, 1.15, gx + gw * 0.5 + 2.88, y_f + 2.65, 2.25, "Mat_Glass_Dark")
-    b.add_box(gx + gw * 0.5 + 0.2, y_f + 0.45, 2.82, gx + gw * 0.5 + 3.0, y_f + 3.15, 3.05, "Mat_HCMUS_Blue")
+    # 1. Iconic MAIN GATE 227 NGUYEN VAN CU (vid0.jpg / 20261225_165435.mp4 00:04):
+    # Open sky above entrance (NO overhead spanning roof!), white left pillar with readable 3D '227',
+    # dark wrought-iron open gate leaves, center-right white pier, and right blue HCMUS monument wall!
+    # Left white masonry gate pillar with real 3D mesh lettering '227'
+    b.add_box(-3.8, y_f - 0.65, 0.0, -1.8, y_f + 0.65, 3.65, "Mat_Crisp_White")
+    b.add_box(-3.92, y_f - 0.74, 3.65, -1.68, y_f + 0.74, 3.86, "Mat_Paving_Light")
+    b.add_block_text("227", (-2.8, y_f - 0.65, 2.70), "-Y", char_size=0.46, char_step=0.48, depth=0.09, mat="Mat_HCMUS_Blue")
+    b.add_box(-3.45, y_f - 0.70, 2.26, -2.15, y_f - 0.64, 2.33, "Mat_HCMUS_Blue")
+
+    # Dark wrought-iron open gate leaves swung inward on both sides of the open-sky entrance (-1.8..+5.4)
+    for gx_leaf in (-1.65, 5.25):
+        b.add_box(gx_leaf - 0.07, y_f + 0.45, 0.15, gx_leaf + 0.07, y_f + 3.45, 0.27, "Mat_Bronze_Frame")
+        b.add_box(gx_leaf - 0.07, y_f + 0.45, 2.32, gx_leaf + 0.07, y_f + 3.45, 2.46, "Mat_Bronze_Frame")
+        b.add_box(gx_leaf - 0.07, y_f + 0.45, 1.25, gx_leaf + 0.07, y_f + 3.45, 1.35, "Mat_Bronze_Frame")
+        for k in range(11):
+            py_bar = y_f + 0.55 + k * 0.28
+            b.add_box(gx_leaf - 0.03, py_bar - 0.025, 0.25, gx_leaf + 0.03, py_bar + 0.025, 2.52, "Mat_Bronze_Frame")
+
+    # Intermediate white masonry gate pier (right edge of open driveway bay, matching vid0.jpg)
+    b.add_box(5.4, y_f - 0.58, 0.0, 6.8, y_f + 0.58, 3.55, "Mat_Crisp_White")
+    b.add_box(5.30, y_f - 0.66, 3.55, 6.90, y_f + 0.66, 3.74, "Mat_Paving_Light")
+
+    # Right iconic white-and-blue HCMUS monument sign wall (X = +7.4..+13.4, open pedestrian gap 6.8..7.4)
+    b.add_box(7.4, y_f - 0.55, 0.0, 13.4, y_f + 0.55, 1.48, "Mat_Crisp_White")
+    b.add_box(7.4, y_f - 0.55, 1.48, 7.62, y_f + 0.55, 3.74, "Mat_Crisp_White")
+    b.add_box(13.18, y_f - 0.55, 1.48, 13.4, y_f + 0.55, 3.74, "Mat_Crisp_White")
+    b.add_box(7.62, y_f - 0.42, 1.48, 13.18, y_f + 0.55, 3.74, "Mat_Crisp_White")
+    # Bold royal HCMUS blue sign face + crisp white cornice + blue crown stripe
+    b.add_box(7.62, y_f - 0.60, 1.48, 13.18, y_f - 0.42, 3.74, "Mat_HCMUS_Blue")
+    b.add_box(7.32, y_f - 0.64, 3.74, 13.48, y_f + 0.62, 3.96, "Mat_Crisp_White")
+    b.add_box(7.36, y_f - 0.66, 3.96, 13.44, y_f + 0.60, 4.15, "Mat_HCMUS_Blue")
+    # HCMUS circular crest badge on left of blue sign panel + readable 3D white mesh lettering 'HCMUS'
+    b.add_oriented_box((8.65, y_f - 0.63, 2.68), (0.96, 0.06, 0.96), (0.0, 45.0, 0.0), "Mat_Crisp_White")
+    b.add_oriented_box((8.65, y_f - 0.66, 2.68), (0.72, 0.05, 0.72), (0.0, 45.0, 0.0), "Mat_HCMUS_Blue")
+    b.add_box(8.56, y_f - 0.70, 2.40, 8.74, y_f - 0.64, 2.96, "Mat_Crisp_White")
+    b.add_block_text("HCMUS", (11.15, y_f - 0.60, 2.86), "-Y", char_size=0.60, char_step=0.68, depth=0.10, mat="Mat_Crisp_White")
+    b.add_box(9.65, y_f - 0.66, 2.14, 12.65, y_f - 0.60, 2.24, "Mat_Crisp_White")
+
+    # Compact white-and-glass security guard house tucked behind right monument wall
+    b.add_box(10.2, y_f + 0.85, 0.0, 12.8, y_f + 3.05, 2.85, "Mat_Crisp_White")
+    b.add_box(10.12, y_f + 1.15, 1.15, 12.88, y_f + 2.75, 2.25, "Mat_Glass_Dark")
+    b.add_box(10.0, y_f + 0.65, 2.85, 13.0, y_f + 3.25, 3.05, "Mat_HCMUS_Blue")
 
     # 2. RIGHT PARKING GATE (+X, CỔNG VÀO BÃI GIỮ XE between GD1/Info and IT Center, X = +50.0)
     g_park = next(g for g in cs.GATES if g.id == "GATE_PARKING")
@@ -1433,10 +1526,10 @@ def build_gates_and_fence(materials: dict[str, Any], col: Any) -> Any:
     b.add_box(lx - lw * 0.5 - 0.35, y_f - 0.35, 0.0, lx - lw * 0.5 + 0.35, y_f + 0.35, 3.35, "Mat_Crisp_White")
     b.add_box(lx + lw * 0.5 - 0.35, y_f - 0.35, 0.0, lx + lw * 0.5 + 0.35, y_f + 0.35, 3.35, "Mat_Crisp_White")
     b.add_box(lx - lw * 0.5 - 0.45, y_f - 0.42, 3.15, lx + lw * 0.5 + 0.45, y_f + 0.42, 3.55, "Mat_Crisp_White")
-    # Compact modern ATM kiosk booth tucked cleanly beside the left side path
+    # Compact modern ATM kiosk booth tucked cleanly beside the left side path (real 3D 'ATM' lettering)
     b.add_box(lx + lw * 0.5 + 0.35, y_f - 0.35, 0.0, lx + lw * 0.5 + 2.85, y_f + 1.65, 2.85, "Mat_Crisp_White")
     b.add_box(lx + lw * 0.5 + 0.30, y_f - 0.42, 2.25, lx + lw * 0.5 + 2.90, y_f + 0.20, 2.80, "Mat_HCMUS_Blue")
-    b.add_box(lx + lw * 0.5 + 0.70, y_f - 0.45, 2.42, lx + lw * 0.5 + 2.50, y_f - 0.38, 2.62, "Mat_Crisp_White")
+    b.add_block_text("ATM", (lx + lw * 0.5 + 1.60, y_f - 0.42, 2.52), "-Y", char_size=0.34, char_step=0.38, depth=0.06, mat="Mat_Crisp_White")
     b.add_box(lx + lw * 0.5 + 0.65, y_f - 0.40, 0.90, lx + lw * 0.5 + 2.55, y_f - 0.25, 2.05, "Mat_Glass_IT_Blue")
 
     return b.finalize(col)
@@ -1595,10 +1688,10 @@ def build_benches_and_street_props(materials: dict[str, Any], col: Any) -> list[
     obj_benches = b_bench.finalize(col)
 
     b_props = MeshBatch("Campus_Signage_and_StreetFurniture", materials)
-    # Street lamps along Nguyen Van Cu sidewalk (clear of Gate 227, Right Parking Gate +50, and Left ATM -53)
+    # Street lamps along Nguyen Van Cu sidewalk (clear of Gate 227 pillars/HCMUS wall, Right Parking Gate +50, and Left ATM -53)
     lamp_coords = [
-        (-66.0, -47.4), (-44.0, -47.4), (-22.0, -47.4), (-3.5, -47.4),
-        (13.5, -47.4), (31.0, -47.4), (44.0, -47.4), (56.5, -47.4), (69.0, -47.4),
+        (-66.0, -47.4), (-44.0, -47.4), (-22.0, -47.4), (-5.2, -47.4),
+        (15.2, -47.4), (31.0, -47.4), (44.0, -47.4), (56.5, -47.4), (69.0, -47.4),
         (0.6, -34.0), (0.6, -21.0), (9.4, -34.0), (9.4, -21.0),
     ]
     for lx, ly in lamp_coords:
@@ -1613,9 +1706,9 @@ def build_benches_and_street_props(materials: dict[str, Any], col: Any) -> list[
     b_props.add_box(-4.65, -12.48, 1.05, -2.75, -12.32, 2.15, "Mat_Crisp_White")
     b_props.add_box(-4.55, -12.52, 1.92, -2.85, -12.46, 2.10, "Mat_HCMUS_Blue")
 
-    # Sleek pedestrian bollards framing the Main Gate Promenade entrance
-    for bx in (-1.2, 0.5, 9.5, 11.2):
-        b_props.add_cylinder(bx, -41.5, 0.0, 0.85, 0.09, 0.08, 8, "Mat_Steel_Brushed", smooth=True)
+    # Sleek pedestrian bollards framing the Main Gate Promenade entrance (clear of open gate leaves)
+    for bx in (0.4, 9.6):
+        b_props.add_cylinder(bx, -39.2, 0.0, 0.85, 0.09, 0.08, 8, "Mat_Steel_Brushed", smooth=True)
 
     obj_props = b_props.finalize(col)
     return [obj_benches, obj_props]
@@ -1894,7 +1987,7 @@ def render_previews(
         scene.camera = cameras[spec.name]
         if smoke:
             scene.render.resolution_x = 480
-            scene.render.resolution_y = 270 if spec.name == "Cam_Overview_34" else 360
+            scene.render.resolution_y = 270
             samples = samples_override or 8
         else:
             scene.render.resolution_x = spec.render_width
@@ -1913,8 +2006,152 @@ def render_previews(
     return rendered
 
 
+def validate_glb_artifact(glb_path: Path) -> tuple[list[str], dict[str, Any]]:
+    """Parse binary glTF 2.0 container directly to verify structure, nodes, and top-view frustum."""
+    errors: list[str] = []
+    info: dict[str, Any] = {}
+    if not glb_path.is_file():
+        return [f"Missing GLB artifact: {glb_path}"], info
+    raw = glb_path.read_bytes()
+    info["size_bytes"] = len(raw)
+    if len(raw) < 28:
+        return [f"GLB too small ({len(raw)} bytes): {glb_path}"], info
+
+    magic, version, total_len = struct.unpack_from("<4sII", raw, 0)
+    if magic != b"glTF" or version != 2:
+        return [f"Invalid GLB header (magic={magic!r}, version={version}): {glb_path}"], info
+    if total_len != len(raw):
+        errors.append(f"GLB declared length {total_len} != actual file size {len(raw)}")
+
+    chunk0_len, chunk0_type = struct.unpack_from("<I4s", raw, 12)
+    if chunk0_type != b"JSON" or 20 + chunk0_len > len(raw):
+        return [f"Invalid GLB JSON chunk header: {chunk0_type!r}"], info
+
+    try:
+        gltf = json.loads(raw[20 : 20 + chunk0_len].decode("utf-8"))
+    except Exception as exc:
+        return [f"Corrupt GLB JSON chunk: {exc}"], info
+
+    bin_offset = 20 + chunk0_len
+    has_bin = False
+    if bin_offset + 8 <= len(raw):
+        bin_len, bin_type = struct.unpack_from("<I4s", raw, bin_offset)
+        has_bin = bin_type == b"BIN\x00" and bin_len > 0 and bin_offset + 8 + bin_len <= len(raw)
+    if not has_bin:
+        errors.append("GLB missing valid non-empty BIN chunk")
+
+    meshes = gltf.get("meshes", [])
+    nodes = gltf.get("nodes", [])
+    materials = gltf.get("materials", [])
+    cameras = gltf.get("cameras", [])
+    info["meshes_count"] = len(meshes)
+    info["nodes_count"] = len(nodes)
+    info["materials_count"] = len(materials)
+    info["cameras_count"] = len(cameras)
+    if not meshes or not materials:
+        errors.append(f"GLB missing meshes ({len(meshes)}) or materials ({len(materials)})")
+
+    node_names = {n.get("name") for n in nodes if isinstance(n, dict)}
+    missing_nodes = [b.object_name for b in cs.BUILDINGS if b.object_name not in node_names]
+    if missing_nodes:
+        errors.append(f"GLB missing building nodes: {missing_nodes}")
+
+    # Verify exported Cam_TopView_Plan orthographic frustum covers Nguyen Van Cu (-58.5) and rear GD2 (+59.0)
+    top_cam_idx = next(
+        (i for i, c in enumerate(cameras) if isinstance(c, dict) and c.get("name") == "Cam_TopView_Plan"),
+        None,
+    )
+    if top_cam_idx is None:
+        errors.append("GLB missing Cam_TopView_Plan camera")
+    else:
+        top_cam = cameras[top_cam_idx]
+        ortho = top_cam.get("orthographic") if top_cam.get("type") == "orthographic" else None
+        if not isinstance(ortho, dict):
+            errors.append("GLB Cam_TopView_Plan is not orthographic")
+        else:
+            xmag = float(ortho.get("xmag", 0.0))
+            ymag = float(ortho.get("ymag", 0.0))
+            # Find node translation (glTF is Y-up: glTF_X = Blender_X, glTF_Z = -Blender_Y)
+            cx, cy = 1.0, 1.5
+            for node in nodes:
+                if isinstance(node, dict) and node.get("camera") == top_cam_idx:
+                    tr = node.get("translation")
+                    if isinstance(tr, list) and len(tr) == 3:
+                        cx = float(tr[0])
+                        cy = -float(tr[2])
+                    break
+            info["glb_top_cam_coverage"] = {
+                "x_min": round(cx - xmag, 2),
+                "x_max": round(cx + xmag, 2),
+                "y_min": round(cy - ymag, 2),
+                "y_max": round(cy + ymag, 2),
+            }
+            req_x0 = min(b.x0 for b in cs.BUILDINGS)
+            req_x1 = max(b.x1 for b in cs.BUILDINGS)
+            req_y0 = -58.5  # Nguyen Van Cu street front
+            req_y1 = max(b.y1 for b in cs.BUILDINGS)  # Rear GD2 (+59.0)
+            if cx - xmag > req_x0 or cx + xmag < req_x1:
+                errors.append(
+                    f"GLB Cam_TopView_Plan X coverage [{cx - xmag:.2f}, {cx + xmag:.2f}] misses [{req_x0}, {req_x1}]"
+                )
+            if cy - ymag > req_y0 or cy + ymag < req_y1:
+                errors.append(
+                    f"GLB Cam_TopView_Plan Y coverage [{cy - ymag:.2f}, {cy + ymag:.2f}] misses [{req_y0}, {req_y1}]"
+                )
+
+    return errors, info
+
+
+def validate_png_artifact(
+    png_path: Path,
+    *,
+    min_width: int = 320,
+    min_height: int = 180,
+) -> tuple[list[str], dict[str, int]]:
+    """Validate PNG signature, IHDR dimensions, and IDAT/IEND chunk structure using stdlib only."""
+    errors: list[str] = []
+    info: dict[str, int] = {}
+    if not png_path.is_file():
+        return [f"Missing PNG artifact: {png_path}"], info
+    raw = png_path.read_bytes()
+    info["size_bytes"] = len(raw)
+    if len(raw) < 33 or raw[:8] != b"\x89PNG\r\n\x1a\n":
+        return [f"Invalid PNG signature: {png_path}"], info
+
+    ihdr_len, ihdr_type = struct.unpack_from(">I4s", raw, 8)
+    if ihdr_type != b"IHDR" or ihdr_len != 13:
+        return [f"Invalid PNG IHDR chunk: {png_path}"], info
+    width, height, bit_depth, color_type = struct.unpack_from(">IIBB", raw, 16)
+    info["width"] = width
+    info["height"] = height
+    if width < min_width or height < min_height:
+        errors.append(f"PNG {png_path.name} resolution {width}x{height} below minimum {min_width}x{min_height}")
+    if bit_depth not in (1, 2, 4, 8, 16) or color_type not in (0, 2, 3, 4, 6):
+        errors.append(f"PNG {png_path.name} invalid bit_depth={bit_depth} or color_type={color_type}")
+
+    pos = 8
+    has_idat = False
+    has_iend = False
+    while pos + 12 <= len(raw):
+        clen, ctype = struct.unpack_from(">I4s", raw, pos)
+        end_pos = pos + 12 + clen
+        if end_pos > len(raw):
+            errors.append(f"PNG {png_path.name} truncated chunk {ctype!r}")
+            break
+        if ctype == b"IDAT" and clen > 0:
+            has_idat = True
+        elif ctype == b"IEND":
+            has_iend = True
+            break
+        pos = end_pos
+    if not has_idat or not has_iend:
+        errors.append(f"PNG {png_path.name} missing IDAT ({has_idat}) or IEND ({has_iend})")
+
+    return errors, info
+
+
 def verify_reopened_blend(blend_path: Path, output_dir: Path, expect_previews: bool = True) -> dict[str, Any]:
-    """Reopen ``Campus.blend`` and assert geometry, collections, materials, viewport, cameras, and outputs."""
+    """Reopen ``Campus.blend`` and verify scene layout, positions, viewport, GLB frustum, and PNG structure."""
     abs_blend = blend_path.expanduser().resolve()
     abs_out_dir = output_dir.expanduser().resolve()
     try:
@@ -1963,6 +2200,46 @@ def verify_reopened_blend(blend_path: Path, output_dir: Path, expect_previews: b
         if len(obj.data.materials) == 0:
             errors.append(f"Mesh object missing materials: {obj.name}")
 
+    # Verify actual reopened world positions & extents of key buildings and flagpole
+    def _world_bounds(obj: Any) -> tuple[float, float, float, float, float, float]:
+        pts = [obj.matrix_world @ Vector(corner) for corner in obj.bound_box]
+        return (
+            min(p.x for p in pts),
+            min(p.y for p in pts),
+            min(p.z for p in pts),
+            max(p.x for p in pts),
+            max(p.y for p in pts),
+            max(p.z for p in pts),
+        )
+
+    b_bounds: dict[str, tuple[float, float, float, float, float, float]] = {}
+    for spec in cs.BUILDINGS:
+        obj = present_objs.get(spec.object_name)
+        if obj is None:
+            continue
+        bx0, by0, bz0, bx1, by1, bz1 = _world_bounds(obj)
+        b_bounds[spec.id] = (bx0, by0, bz0, bx1, by1, bz1)
+        cx, cy = 0.5 * (bx0 + bx1), 0.5 * (by0 + by1)
+        if abs(cx - spec.center[0]) > 4.0 or abs(cy - spec.center[1]) > 4.0:
+            errors.append(
+                f"{spec.object_name} world center ({cx:.1f}, {cy:.1f}) drifts from spec ({spec.center[0]:.1f}, {spec.center[1]:.1f})"
+            )
+        if bz1 < spec.height - 0.5:
+            errors.append(f"{spec.object_name} max Z {bz1:.2f} below spec height {spec.height:.2f}")
+
+    if {"I", "GD1", "IT", "F", "GD2"}.issubset(b_bounds):
+        if not (b_bounds["I"][3] < b_bounds["GD1"][0] < b_bounds["IT"][0]):
+            errors.append("Reopened front building X-order I < GD1 < IT violated")
+        if b_bounds["I"][5] <= max(b_bounds[k][5] for k in ("GD1", "IT", "F", "GD2")):
+            errors.append("Reopened Building_I is not tallest landmark")
+        if b_bounds["GD2"][1] <= b_bounds["F"][4]:
+            errors.append("Reopened Building_GD2 is not behind Building_F (+Y)")
+
+    if "Landmark_Flagpole" in present_objs:
+        fx0, fy0, _, fx1, fy1, _ = _world_bounds(present_objs["Landmark_Flagpole"])
+        if fy0 < -11.2:
+            errors.append(f"Reopened Landmark_Flagpole overlaps cross-campus road (y_min={fy0:.2f} < -11.2)")
+
     expected_cams = [c.name for c in cs.CAMERAS]
     missing_cams = [c for c in expected_cams if c not in present_objs or present_objs[c].type != "CAMERA"]
     if missing_cams:
@@ -1996,15 +2273,24 @@ def verify_reopened_blend(blend_path: Path, output_dir: Path, expect_previews: b
             errors.append(f"External unpacked images found: {unpacked}")
 
     artifacts: dict[str, int] = {}
-    required_files = [abs_blend.name, "Campus.glb"]
+    if not abs_blend.is_file() or abs_blend.stat().st_size == 0:
+        errors.append(f"Missing or empty blend artifact: {abs_blend}")
+    else:
+        artifacts[abs_blend.name] = abs_blend.stat().st_size
+
+    glb_errs, glb_info = validate_glb_artifact(abs_out_dir / "Campus.glb")
+    errors.extend(glb_errs)
+    if "size_bytes" in glb_info:
+        artifacts["Campus.glb"] = int(glb_info["size_bytes"])
+
+    png_info: dict[str, dict[str, int]] = {}
     if expect_previews:
-        required_files.extend(["Campus_Overview.png", "Campus_TopView.png"])
-    for fname in required_files:
-        fpath = abs_out_dir / fname
-        if not fpath.is_file() or fpath.stat().st_size == 0:
-            errors.append(f"Missing or empty output artifact: {fpath}")
-        else:
-            artifacts[fname] = fpath.stat().st_size
+        for fname in ("Campus_Overview.png", "Campus_TopView.png"):
+            perrs, pmeta = validate_png_artifact(abs_out_dir / fname, min_width=320, min_height=180)
+            errors.extend(perrs)
+            if "size_bytes" in pmeta:
+                artifacts[fname] = pmeta["size_bytes"]
+                png_info[fname] = pmeta
 
     return {
         "ok": len(errors) == 0,
@@ -2018,6 +2304,8 @@ def verify_reopened_blend(blend_path: Path, output_dir: Path, expect_previews: b
         "framed_viewports_count": framed_viewports,
         "total_vertices": total_verts,
         "total_polygons": total_polys,
+        "glb_summary": glb_info,
+        "png_summary": png_info,
         "artifacts_bytes": artifacts,
         "errors": errors,
     }
@@ -2054,7 +2342,7 @@ def build_entire_campus(output_dir: Path, *, smoke: bool = False, skip_render: b
     b = cs.BUILDINGS_BY_ID
     build_corridor_academic_building(b["F"], materials, cols["02_Buildings_Core"], "-Y", has_f_central_portal=True, badge_letter="F")
     build_corridor_academic_building(b["B"], materials, cols["02_Buildings_Core"], "+X", has_corridor_flags=True, badge_letter="B")
-    build_corridor_academic_building(b["C"], materials, cols["02_Buildings_Core"], "-X", has_south_glass_stair=True, badge_letter="C")
+    build_corridor_academic_building(b["C"], materials, cols["02_Buildings_Core"], "+X", has_south_glass_stair=True, badge_letter="C")
     build_cb_vault_canopy(materials, cols["02_Buildings_Core"])
     build_building_A(materials, cols["02_Buildings_Core"])
     build_corridor_academic_building(b["E"], materials, cols["02_Buildings_Core"], "-X", has_west_glass_stair=True, badge_letter="E")

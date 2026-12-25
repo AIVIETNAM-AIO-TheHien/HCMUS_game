@@ -69,6 +69,25 @@ class TestCampusSpec(unittest.TestCase):
     def test_trees_benches_flagpole_and_diagram_axes_note(self) -> None:
         self.assertIn("sơ đồ", cs.CAMPUS_META["axes_note"].lower())
 
+        # QA fidelity: flagpole + pedestal strictly inside B-A courtyard and clear of cross-campus road
+        ba = next(c for c in cs.COURTYARDS if c.id == "BA_COURTYARD")
+        spine = next(r for r in cs.ROUTES if r.id == "SPINE_CROSS_CAMPUS")
+        self.assertGreater(cs.FLAGPOLE_POS[0], ba.x0)
+        self.assertLess(cs.FLAGPOLE_POS[0], ba.x1)
+        self.assertGreater(cs.FLAGPOLE_POS[1] - cs.FLAGPOLE_PEDESTAL_RADIUS, spine.y1)
+        self.assertGreater(cs.FLAGPOLE_POS[1], ba.y0)
+
+        # Gate 227 open-top spec & Building A shallow dark roof + red awnings & C +X corridor
+        gate_main = next(g for g in cs.GATES if g.id == "GATE_MAIN")
+        gate_text = " ".join(gate_main.features).lower()
+        self.assertIn("hở", gate_text)
+        self.assertNotIn("mái ngang", gate_text)
+        self.assertIn("227", gate_main.sign_text)
+        self.assertIn("HCMUS", gate_main.sign_text)
+        self.assertEqual(cs.BUILDINGS_BY_ID["A"].roof_type, "shallow_dark_hip_with_red_awnings")
+        self.assertLess(cs.BUILDINGS_BY_ID["A"].height, 14.5)
+        self.assertTrue(any("+X" in cue for cue in cs.BUILDINGS_BY_ID["C"].facade_cues))
+
         twin_trees = [t for t in cs.TREE_SPECS if t.group == "Trees_TwinRows_MainPlaza"]
         self.assertEqual(len(twin_trees), 8)
         west_x = {t.x for t in twin_trees if t.x < cs.FLAGPOLE_POS[0]}
@@ -84,6 +103,9 @@ class TestCampusSpec(unittest.TestCase):
         overview_site = cs.check_camera_framing("Cam_Overview_34", margin=0.88, include_site_corners=True)
         self.assertTrue(overview_site["all_in_frame"], overview_site)
 
+        top_cam = next(c for c in cs.CAMERAS if c.name == "Cam_TopView_Plan")
+        # 16:9 matches GLB export aspect ratio so GLB and PNG cover Nguyen Van Cu (-58.5) & rear GD2 (+59.0)
+        self.assertEqual((top_cam.render_width, top_cam.render_height), (1920, 1080))
         topview_site = cs.check_camera_framing("Cam_TopView_Plan", margin=0.92, include_site_corners=True)
         self.assertTrue(topview_site["all_in_frame"], topview_site)
 

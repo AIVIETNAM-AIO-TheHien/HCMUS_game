@@ -42,7 +42,7 @@ CAMPUS_META: dict[str, Any] = {
         "anchor_method": (
             "Hiệu chuẩn ước lượng từ chiều cao tầng chuẩn giảng đường đại học Việt Nam "
             "(~3.6 m/tầng cho dãy 5 tầng B/C/E/F ≈ 18.5 m; dãy A 3 tầng kiểu Đông Dương ~4.0 m/tầng "
-            "+ mái ngói dốc ≈ 15.4 m; Tòa nhà I 11 tầng ≈ 39.5 m) đối chiếu tỷ lệ mặt bằng trên "
+            "+ mái dốc nông sẫm màu ≈ 13.85 m; Tòa nhà I 11 tầng ≈ 39.5 m) đối chiếu tỷ lệ mặt bằng trên "
             "Sơ đồ trường.jpg và góc chụp thực tế."
         ),
         "estimated_site_width_m": 132.0,
@@ -375,9 +375,9 @@ BUILDINGS: tuple[BuildingSpec, ...] = (
         architectural_style="Dãy phòng học 5 tầng song song dãy B, nối mái vòm C-B",
         facade_cues=(
             "5 tầng đồng bộ màu kem be với dãy B, nằm trực diện phía sau Tòa nhà I",
-            "Dải kính cầu thang đứng khung màu đồng chạy suốt 5 tầng ở đầu mặt trước (-Y)",
-            "Chữ C đỏ gắn nổi gần góc đầu trước và hành lang mở dọc hai bên",
-            "Mặt trái (-X) quay ra sân trong dãy C và dãy Căng tin",
+            "Hành lang mở 5 tầng ở mặt phải (+X) quay trực tiếp vào mái vòm C–B (IMG_7879, IMG_7895, vid10)",
+            "Dải kính cầu thang đứng khung màu đồng chạy suốt 5 tầng ở đầu mặt trước (-Y) kèm chữ C đỏ",
+            "Mặt trái (-X) quay ra sân trong dãy C với băng cửa sổ thụt sâu và ô văng che nắng đều tầng",
         ),
         evidence_level="verified_photo",
         references=(
@@ -401,15 +401,15 @@ BUILDINGS: tuple[BuildingSpec, ...] = (
         y0=-9.0,
         x1=26.0,
         y1=33.5,
-        height=15.4,
+        height=13.85,
         storeys=3,
-        roof_type="pitched_terracotta_hip",
-        architectural_style="Kiến trúc Đông Dương cổ điển 3 tầng mái ngói đỏ",
+        roof_type="shallow_dark_hip_with_red_awnings",
+        architectural_style="Kiến trúc Đông Dương cổ điển 3 tầng mái trên dốc nông sẫm màu kèm mái hiên ngói đỏ",
         facade_cues=(
-            "3 tầng tường vàng kem ấm, mái ngói đất nung đỏ nâu dốc kiểu Đông Dương",
+            "3 tầng tường vàng kem ấm, mái chính trên cùng dốc nông sẫm màu (IMG_7886, IMG_7889)",
             "Mái hiên đua sâu có hệ console/kèo gỗ tam giác sơn kem nâng đỡ",
-            "Mái ngói hiên tầng trệt chạy liên tục trên hàng cột vuông kèm chóp mái nhỏ trên cửa",
-            "Đai mái ngói mỏng phân tầng lầu 2 và cửa chớp gỗ lá sách tối màu",
+            "Mái ngói đỏ đất nung hiên tầng trệt chạy liên tục trên hàng cột vuông kèm chóp mái nhỏ trên cửa",
+            "Đai mái ngói đỏ mỏng phân tầng lầu 2 và cửa chớp gỗ lá sách tối màu",
             "Chữ A đỏ nổi ở đầu hồi trước (-Y) và mặt trái (-X) hướng sân trung tâm",
         ),
         evidence_level="verified_photo",
@@ -557,15 +557,15 @@ GATES: tuple[GateSpec, ...] = (
         name_vi="Cổng chính 227 Nguyễn Văn Cừ",
         x_center=5.0,
         y_line=-43.0,
-        width=14.0,
-        height=5.8,
-        sign_text="TRƯỜNG ĐẠI HỌC KHOA HỌC TỰ NHIÊN · 227 NGUYỄN VĂN CỪ",
+        width=16.8,
+        height=4.15,
+        sign_text="227 · HCMUS",
         features=(
-            "Khung cổng bê tông sơn trắng thanh thoát có mái ngang vươn rộng (tâm sơ đồ x≈275px)",
-            "Bảng hiệu nền xanh dương đặc trưng HCMUS với hàng chữ nổi sáng",
-            "Chốt bảo vệ nhỏ và lối mở thẳng trục hàng cây đôi vào sân cờ",
+            "Lối vào hở trời phía trên (không có mái bắc ngang, khớp vid0.jpg và 20261225_165435.mp4 mốc 00:04)",
+            "Trụ cổng trắng bên trái gắn chữ số nổi 227; cánh cổng sắt tối màu mở rộng vào trong",
+            "Trụ trắng trung gian và khối tường bảng hiệu màu xanh dương bên phải gắn chữ nổi HCMUS và biểu trưng trường",
         ),
-        references=("Sơ đồ trường.jpg", "CampusTools/review/video.jpg", "CampusTools/review/vid0.jpg", "CampusTools/review/vid6.jpg"),
+        references=("Sơ đồ trường.jpg", "CampusTools/review/video.jpg", "CampusTools/review/vid0.jpg", "CampusTools/review/vid6.jpg", "20261225_165435.mp4 (00:04)"),
     ),
     GateSpec(
         id="GATE_PARKING",
@@ -681,13 +681,13 @@ ROUTES: tuple[RouteSpec, ...] = (
     ),
     RouteSpec(
         id="PROMENADE_MAIN",
-        name_vi="Trục đi bộ chính Cổng 227 – Cột cờ – Sân B–A",
+        name_vi="Trục đi bộ chính Cổng 227 – Sân cờ B–A",
         kind="pedestrian_walkway",
         x0=1.0,
         y0=-43.0,
         x1=9.0,
-        y1=-10.5,
-        description="Tuyến đi bộ lát đá sáng xuyên giữa hai hàng cây bóng mát từ Cổng 227 tới cột cờ và sân trung tâm.",
+        y1=-18.5,
+        description="Tuyến đi bộ lát đá sáng xuyên giữa hai hàng cây bóng mát từ Cổng 227 tới đường ngang nội bộ và dẫn thẳng vào sân cờ đầu dãy B–A.",
     ),
     RouteSpec(
         id="WALKWAY_LEFT_ATM_SIDE",
@@ -715,9 +715,9 @@ ROUTES: tuple[RouteSpec, ...] = (
         kind="vehicle_drive",
         x0=-56.5,
         y0=-18.5,
-        x1=54.0,
+        x1=45.8,
         y1=-11.2,
-        description="Tuyến giao thông nội bộ kết nối ngang toàn trường từ biên trái qua hẻm sau Tòa nhà I, ngang cột cờ đến đường vào bãi giữ xe biên phải.",
+        description="Tuyến giao thông nội bộ kết nối ngang toàn trường từ biên trái qua hẻm sau Tòa nhà I, ngang trước sân B–A đến đường vào bãi giữ xe biên phải tại X=45.8.",
     ),
     RouteSpec(
         id="WALKWAY_INNER_C",
@@ -732,7 +732,9 @@ ROUTES: tuple[RouteSpec, ...] = (
 )
 
 
-FLAGPOLE_POS: tuple[float, float] = (5.0, -13.8)
+# Flagpole positioned just INSIDE the B–A courtyard mouth (clear of cross road Y=-18.5..-11.2)
+FLAGPOLE_POS: tuple[float, float] = (5.0, -7.8)
+FLAGPOLE_PEDESTAL_RADIUS: float = 2.85
 
 
 TREE_SPECS: tuple[TreeSpec, ...] = (
@@ -813,13 +815,13 @@ CAMERAS: tuple[CameraSpec, ...] = (
     ),
     CameraSpec(
         name="Cam_TopView_Plan",
-        purpose="Góc nhìn thẳng đứng trực giao (orthographic) khớp đúng hướng sơ đồ Sơ đồ trường.jpg (-Y mặt đường ở dưới, +Y dãy F ở trên)",
+        purpose="Góc nhìn thẳng đứng trực giao (orthographic 16:9 đồng bộ GLB và PNG) khớp đúng hướng Sơ đồ trường.jpg (-Y mặt đường ở dưới, +Y dãy F và GĐ2 ở trên)",
         camera_type="ORTHO",
         location=(1.0, 1.5, 195.0),
         target=(1.0, 1.5, 0.0),
-        ortho_scale=184.0,
-        render_width=1600,
-        render_height=1200,
+        ortho_scale=242.0,
+        render_width=1920,
+        render_height=1080,
         output_filename="Campus_TopView.png",
     ),
     CameraSpec(
@@ -832,9 +834,9 @@ CAMERAS: tuple[CameraSpec, ...] = (
     ),
     CameraSpec(
         name="Cam_EyeLevel_Courtyard_BA",
-        purpose="Góc nhìn tầm mắt trong sân B–A khung dãy B bên trái, dãy A mái ngói đỏ bên phải, cây cổ thụ và dãy F phía sau",
+        purpose="Góc nhìn tầm mắt trước sân B–A khung cột cờ đầu sân, dãy B bên trái, dãy A bên phải, cây cổ thụ và dãy F phía sau",
         camera_type="PERSP",
-        location=(5.0, -7.5, 1.65),
+        location=(5.0, -13.2, 1.65),
         target=(5.5, 30.0, 7.2),
         lens_mm=26.0,
     ),
@@ -914,12 +916,12 @@ SURVEY_OBSERVATIONS: tuple[dict[str, Any], ...] = (
         "source": "../References/Videos/ (khung hình kiểm chứng tại mốc 00:04) và ../CampusTools/review/video.jpg, vid0.jpg..vid10.jpg",
         "kind": "video_frame",
         "observations": (
-            "20261225_165435.mp4 (00:04): Cổng chính 227 khung trắng và bảng hiệu xanh dương HCMUS.",
+            "20261225_165435.mp4 (00:04) & vid0.jpg: Cổng chính 227 hở phía trên (không mái bắc ngang), trụ trắng trái ghi 227, cánh cổng sắt tối màu, tường xanh dương bên phải ghi HCMUS.",
             "20261225_165625.mp4 (00:04): Tòa nhà I với hệ cột sảnh lớn màu đỏ cam, bậc tam cấp rộng và khung lam ô quả trám trắng.",
             "20261225_165704.mp4 (00:04): GĐ1 màu kem 2 tầng với nhịp lam chắn nắng đứng màu đỏ gạch.",
             "20261225_170003.mp4 (00:04): Hai hàng cây bóng mát cổ thụ dọc sân trước.",
             "20261225_170142.mp4 (00:04): Bảng 'NHÀ XE CÁN BỘ NHÂN VIÊN' và mái vòm C–B.",
-            "Contact sheet vid0.jpg..vid10.jpg bổ trợ tổng thể dãy A mái ngói đỏ, dãy B hành lang mở và lối khu C / Căng tin.",
+            "Contact sheet vid0.jpg..vid10.jpg bổ trợ tổng thể dãy A mái trên dốc nông sẫm màu kèm hiên ngói đỏ, dãy B và hành lang mở dãy C giáp mái vòm C–B.",
         ),
     },
     {
@@ -936,7 +938,7 @@ SURVEY_OBSERVATIONS: tuple[dict[str, Any], ...] = (
         "source": "../References/Photos/IMG_7884.HEIC..IMG_7904.HEIC",
         "kind": "photo",
         "observations": (
-            "IMG_7886.HEIC, IMG_7889.HEIC, IMG_7890.HEIC, IMG_7893.HEIC, IMG_7899.HEIC: Dãy A 3 tầng kiểu Đông Dương tường vàng kem, mái ngói đỏ dốc, kèo gỗ tam giác dưới mái hiên, mái ngói hiên tầng trệt trên hàng cột vuông có chóp mái trên cửa, cửa chớp gỗ và chữ A đỏ.",
+            "IMG_7886.HEIC, IMG_7889.HEIC, IMG_7890.HEIC, IMG_7893.HEIC, IMG_7899.HEIC: Dãy A 3 tầng kiểu Đông Dương tường vàng kem, mái chính trên cùng dốc nông sẫm màu có kèo gỗ tam giác dưới mái hiên, mái hiên ngói đỏ tầng trệt trên hàng cột vuông kèm chóp mái trên cửa, đai mái ngói đỏ tầng 2, cửa chớp gỗ và chữ A đỏ.",
             "IMG_7887.HEIC, IMG_7888.HEIC: Cột cờ trên bệ đá tròn giật cấp trước dãy B; nhìn dọc sân B–A thấy cây cổ thụ tán rất rộng chắn trước dãy F.",
             "IMG_7891.HEIC, IMG_7892.HEIC: Sảnh trung tâm dãy F 5 tầng với chữ F đỏ và mái đón màu đỏ đô mang dòng chữ 'TRƯỜNG ĐẠI HỌC KHOA HỌC TỰ NHIÊN'.",
             "IMG_7885.HEIC, IMG_7898.HEIC, IMG_7901.HEIC, IMG_7903.HEIC: Dãy E 5 tầng phía phải dãy A, chữ E đỏ trên góc ban công, cầu thang kính dọc và cây cổ thụ trong bồn gạch đỏ giữa hẻm A–E.",
@@ -1031,6 +1033,13 @@ def check_spatial_invariants() -> dict[str, bool]:
         and b["A"].height < b["B"].height
         and b["A"].height < b["E"].height
     )
+    ba_courtyard = next(c for c in COURTYARDS if c.id == "BA_COURTYARD")
+    spine_road = next(r for r in ROUTES if r.id == "SPINE_CROSS_CAMPUS")
+    flagpole_inside_ba_clear_of_road = (
+        ba_courtyard.x0 < FLAGPOLE_POS[0] < ba_courtyard.x1
+        and FLAGPOLE_POS[1] - FLAGPOLE_PEDESTAL_RADIUS > spine_road.y1
+        and ba_courtyard.y0 < FLAGPOLE_POS[1] < ba_courtyard.y1
+    )
     return {
         "no_building_overlaps": len(check_no_building_overlaps()) == 0,
         "F_SPANS_H_C_B_A_E": f_spans_all,
@@ -1039,6 +1048,7 @@ def check_spatial_invariants() -> dict[str, bool]:
         "GD2_REAR_LEFT": gd2_rear_left,
         "GD1_INFO_PARKING_IT_FRONT_RIGHT": right_front_order,
         "MAIN_GATE_ALIGNED_BA_AXIS": main_axis_aligned,
+        "FLAGPOLE_INSIDE_BA_COURTYARD": flagpole_inside_ba_clear_of_road,
         "PARKING_GATE_RIGHT_OF_MAIN_AND_ATM_LEFT": parking_right_and_atm_left,
         "HISTORIC_A_BETWEEN_B_AND_E": a_between_b_and_e,
     }

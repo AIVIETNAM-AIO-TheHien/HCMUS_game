@@ -26,18 +26,18 @@ Chạy tại thư mục gốc repo (Windows PowerShell):
 
 ```powershell
 # Smoke test nhanh trong Blender 5.3 (CPU Cycles + denoise)
-& "E:\Blender 5.3\blender.exe" --background --factory-startup --python Blender/Campus/Blockout/build_campus.py -- --smoke --output-dir .pytest_cache/campus_smoke
+& "E:\Blender 5.3\blender.exe" --background --factory-startup --python-exit-code 1 --python Blender/Campus/Blockout/build_campus.py -- --smoke --output-dir .pytest_cache/campus_smoke
 
 # Dựng đầy đủ Campus.blend, Campus.glb, Campus_Overview.png và Campus_TopView.png (kèm mở lại .blend kiểm tra)
-& "E:\Blender 5.3\blender.exe" --background --factory-startup --python Blender/Campus/Blockout/build_campus.py
+& "E:\Blender 5.3\blender.exe" --background --factory-startup --python-exit-code 1 --python Blender/Campus/Blockout/build_campus.py
 
-# Mở lại Campus.blend để xác minh đơn vị mét, collection, vật liệu, viewport mặc định, camera và đầu ra
-& "E:\Blender 5.3\blender.exe" --background --factory-startup --python Blender/Campus/Blockout/build_campus.py -- --verify-only
+# Mở lại Campus.blend để xác minh đơn vị mét, vị trí công trình, cấu trúc/khung hình GLB & PNG, viewport và camera
+& "E:\Blender 5.3\blender.exe" --background --factory-startup --python-exit-code 1 --python Blender/Campus/Blockout/build_campus.py -- --verify-only
 
 # Chạy máy chủ MCP stdio chỉ-đọc (8 truy vấn cố định thông số khuôn viên, không chạy lệnh tùy ý)
 & "..\CampusTools\venv\Scripts\python.exe" Blender/Campus/Blockout/campus_mcp_server.py
 
-# Smoke test MCP stdio (hoặc thêm --local-only nếu chạy bằng Python không cài mcp SDK)
+# Smoke test MCP stdio gọi đủ 8 tool (hoặc thêm --local-only nếu chạy bằng Python không cài mcp SDK)
 & "..\CampusTools\venv\Scripts\python.exe" Blender/Campus/Blockout/smoke_test_mcp.py
 ```
 
