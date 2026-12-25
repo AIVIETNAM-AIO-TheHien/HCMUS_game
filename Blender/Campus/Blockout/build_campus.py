@@ -1526,8 +1526,9 @@ def build_site_and_roads(materials: dict[str, Any], col: Any) -> Any:
     b.add_box(54.0, -48.0, -0.18, sx1, -43.0, 0.045, "Mat_Paving_Light")
 
     # 3. Internal Campus Asphalt Drives (strictly non-overlapping segments -> zero Cycles coplanar Z-fighting!)
-    # Continuous Right-side Parking Gate Drive (+X): extends seamlessly across sidewalk from dropped-curb ramp (Y=-47.20) to Y=45.0!
-    b.add_box(45.8, -47.20, -0.18, 54.0, 45.0, 0.022, "Mat_Asphalt_Road")
+    # Continuous Right-side Parking Gate Drive (+X): uses explicit coordinates (same helper as wedge)
+    # so vertices at Y=-47.20, Z=+0.022 are bit-for-bit identical in float32 (zero microgap!).
+    b.add_slope_wedge_y(45.8, 54.0, -47.20, 45.0, -0.18, 0.022, 0.022, "Mat_Asphalt_Road")
     # Cross-Campus Spine Road (cleanly meets Right Parking Drive at X=45.8 with zero overlap!)
     b.add_box(-56.5, -18.5, -0.02, 45.8, -11.2, 0.022, "Mat_Asphalt_Road")
     # B–A Courtyard Loop Drive (starts cleanly past the Flagpole entry apron at Y=-4.2)
@@ -2709,7 +2710,7 @@ def verify_reopened_blend(
         if fy0 < -11.2:
             errors.append(f"Reopened Landmark_Flagpole overlaps cross-campus road (y_min={fy0:.2f} < -11.2)")
 
-    # Verify reopened right parking ramp mesh endpoints & continuous slope (center & off-center, zero bump)
+    # Verify reopened right parking ramp + driveway seam (strict vertical ray, zero microgap at Y=-47.200!)
     if "Ground_Campus_Base" in present_objs:
         g_obj = present_objs["Ground_Campus_Base"]
         g_mesh = g_obj.data
@@ -2718,16 +2719,15 @@ def verify_reopened_blend(
 
         def _max_ground_z_at(px: float, py: float) -> float | None:
             best_z: float | None = None
-            eps = 1e-6
             for poly in g_mesh.polygons:
                 pts = [g_verts[vi] for vi in poly.vertices]
                 if len(pts) < 3:
                     continue
-                if px < min(p.x for p in pts) - eps or px > max(p.x for p in pts) + eps:
+                if px < min(p.x for p in pts) or px > max(p.x for p in pts):
                     continue
-                if py < min(p.y for p in pts) - eps or py > max(p.y for p in pts) + eps:
+                if py < min(p.y for p in pts) or py > max(p.y for p in pts):
                     continue
-                # Fan-triangulate convex quad/ngon and test 2D barycentric containment
+                # Strict 2D barycentric containment (zero epsilon fudge -> catches any micrometre seam gap!)
                 p0 = pts[0]
                 for i in range(1, len(pts) - 1):
                     p1, p2 = pts[i], pts[i + 1]
@@ -2737,18 +2737,25 @@ def verify_reopened_blend(
                     w0 = ((p1.y - p2.y) * (px - p2.x) + (p2.x - p1.x) * (py - p2.y)) / det
                     w1 = ((p2.y - p0.y) * (px - p2.x) + (p0.x - p2.x) * (py - p2.y)) / det
                     w2 = 1.0 - w0 - w1
-                    if w0 >= -eps and w1 >= -eps and w2 >= -eps:
+                    if w0 >= 0.0 and w1 >= 0.0 and w2 >= 0.0:
                         z_hit = w0 * p0.z + w1 * p1.z + w2 * p2.z
                         if best_z is None or z_hit > best_z:
                             best_z = z_hit
             return best_z
 
         for sx in (46.8, 49.9, 53.0):
-            for sy, exp_z in ((-48.2, -0.08), (-47.7, -0.029), (-47.2, 0.022), (-45.0, 0.022)):
+            for sy, exp_z in (
+                (-48.200, -0.08),
+                (-47.700, -0.029),
+                (-47.200005, 0.022),
+                (-47.200, 0.022),
+                (-47.199995, 0.022),
+                (-45.000, 0.022),
+            ):
                 meas_z = _max_ground_z_at(sx, sy)
                 if meas_z is None or abs(meas_z - exp_z) > 1e-3:
                     errors.append(
-                        f"Right parking ramp ground Z at ({sx:.1f}, {sy:.2f}) = {meas_z} != expected {exp_z:.3f}"
+                        f"Right parking ramp ground Z at ({sx:.1f}, {sy:.6f}) = {meas_z} != expected {exp_z:.3f}"
                     )
 
     expected_cams = [c.name for c in cs.CAMERAS]

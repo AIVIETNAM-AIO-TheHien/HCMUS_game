@@ -432,54 +432,69 @@ class TestBuildCampusPortable(unittest.TestCase):
         self.assertGreater(marking_top, street_asphalt_top)
         self.assertGreater(promenade_top, internal_drive_top)
 
-        # Right Parking Gate (X=45.8..54.0): explicit watertight wedge ramp with exact endpoints, continuous slope, and zero protrusions
+        # Right Parking Gate (X=45.8..54.0): explicit watertight wedge ramp + explicit driveway asphalt (bit-identical seam at Y=-47.200!)
         blocking_curb = [
             bx for bx in boxes
             if bx[6] == "Mat_Granite_Dark" and bx[5] > 0.0 and bx[1] <= -47.8 and bx[4] >= -48.2 and bx[0] < 54.0 and bx[3] > 45.8
         ]
         self.assertEqual(blocking_curb, [], f"High curb blocks right parking gate driveway: {blocking_curb}")
-        right_drive = [
-            bx for bx in boxes
-            if bx[6] == "Mat_Asphalt_Road" and bx[0] == 45.8 and bx[3] == 54.0
-        ]
-        self.assertEqual(len(right_drive), 1)
-        self.assertAlmostEqual(right_drive[0][1], -47.20, places=6)
-        self.assertAlmostEqual(right_drive[0][5], 0.022, places=6)
 
-        # Must use explicit slope wedge starting at Y=-48.20 (1.00 m run -> exact 10.2% slope, NO rotated box ramp!)
+        # Must use explicit coordinates (NO rotated box ramp, NO matrix-rounded add_box driveway seam!)
         self.assertEqual(ground["oriented_boxes"], [], "Ground_Campus_Base must use explicit wedge, not rotated box ramp")  # type: ignore[index]
         wedges = ground["slope_wedges"]  # type: ignore[index]
-        self.assertEqual(len(wedges), 1, f"Expected 1 explicit parking apron wedge, got {wedges}")
-        wx0, wx1, wy0, wy1, wzb, wzt0, wzt1, _ = wedges[0]
-        self.assertEqual((wx0, wx1), (45.8, 54.0))
+        ramp_wedges = [w for w in wedges if w[7] == "Mat_Granite_Dark" and w[0] == 45.8 and w[1] == 54.0]
+        drive_wedges = [w for w in wedges if w[7] == "Mat_Asphalt_Road" and w[0] == 45.8 and w[1] == 54.0]
+        self.assertEqual(len(ramp_wedges), 1, f"Expected 1 explicit parking apron wedge, got {ramp_wedges}")
+        self.assertEqual(len(drive_wedges), 1, f"Expected 1 explicit parking driveway asphalt segment, got {drive_wedges}")
+
+        wx0, wx1, wy0, wy1, wzb, wzt0, wzt1, _ = ramp_wedges[0]
+        dx0, dx1, dy0, dy1, dzb, dzt0, dzt1, _ = drive_wedges[0]
+        self.assertEqual((wx0, wx1, dx0, dx1), (45.8, 54.0, 45.8, 54.0))
         self.assertAlmostEqual(wy0, -48.20, places=6)
         self.assertAlmostEqual(wy1, -47.20, places=6)
+        self.assertAlmostEqual(dy0, -47.20, places=6)
+        self.assertAlmostEqual(dy1, 45.0, places=6)
         self.assertLess(wzb, -0.08)
         self.assertAlmostEqual(wzt0, -0.08, places=6)
         self.assertAlmostEqual(wzt1, 0.022, places=6)
+        self.assertAlmostEqual(dzt0, 0.022, places=6)
+        self.assertAlmostEqual(dzt1, 0.022, places=6)
         self.assertAlmostEqual((wzt1 - wzt0) / (wy1 - wy0), 0.102, places=6)
 
-        # Sample surface elevation at center (49.9) and off-center (46.8, 53.0) across street -> wedge -> driveway
-        def _ground_top_z(px: float, py: float) -> float:
-            zs = [bx[5] for bx in boxes if bx[0] <= px <= bx[3] and bx[1] <= py <= bx[4]]
+        # Verify bit-for-bit float32 seam equality & strict zero-epsilon ray hits at Y=-47.200 and both sides (center + offset)
+        f32 = lambda val: struct.unpack("<f", struct.pack("<f", val))[0]
+        self.assertEqual(f32(wy1), f32(dy0), "Ramp end Y and driveway start Y must match bit-for-bit in float32")
+        self.assertEqual(f32(wzt1), f32(dzt0), "Ramp top Z and driveway top Z must match bit-for-bit in float32")
+
+        def _ground_top_z_strict_f32(px: float, py: float) -> float:
+            zs: list[float] = []
+            for bx in boxes:
+                # Mirror Blender add_box float32 center +/- half-size rounding
+                cx, cy = f32(0.5 * (bx[0] + bx[3])), f32(0.5 * (bx[1] + bx[4]))
+                hx, hy = f32(0.5 * (bx[3] - bx[0])), f32(0.5 * (bx[4] - bx[1]))
+                if f32(cx - hx) <= px <= f32(cx + hx) and f32(cy - hy) <= py <= f32(cy + hy):
+                    zs.append(f32(bx[5]))
             for x0, x1, y0, y1, _zb, zt0, zt1, _m in wedges:
-                if x0 <= px <= x1 and y0 <= py <= y1:
-                    t = (py - y0) / (y1 - y0)
-                    zs.append(zt0 + t * (zt1 - zt0))
+                fx0, fx1, fy0, fy1 = f32(x0), f32(x1), f32(y0), f32(y1)
+                if fx0 <= px <= fx1 and fy0 <= py <= fy1:
+                    t = (py - fy0) / (fy1 - fy0)
+                    zs.append(f32(zt0) + t * (f32(zt1) - f32(zt0)))
             return max(zs)
 
         for sample_x in (46.8, 49.9, 53.0):
-            self.assertAlmostEqual(_ground_top_z(sample_x, -48.20), -0.08, places=6)
-            self.assertAlmostEqual(_ground_top_z(sample_x, -47.20), 0.022, places=6)
-            self.assertAlmostEqual(_ground_top_z(sample_x, -45.0), 0.022, places=6)
+            # Exact seam Y=-47.200 and both +/-5 um sides MUST hit Z=+0.022 (never fall through to -0.18!)
+            for seam_y in (-47.200005, -47.200, -47.199995):
+                z_seam = _ground_top_z_strict_f32(sample_x, seam_y)
+                self.assertAlmostEqual(z_seam, 0.022, places=5, msg=f"Microgap or bump at ({sample_x}, {seam_y}): {z_seam}")
+            self.assertAlmostEqual(_ground_top_z_strict_f32(sample_x, -48.20), -0.08, places=5)
+            self.assertAlmostEqual(_ground_top_z_strict_f32(sample_x, -45.0), 0.022, places=5)
             # Continuous monotonic 10.2% ramp with zero bump across 11 samples from Y=-48.20 to Y=-47.20
-            ramp_zs = [_ground_top_z(sample_x, -48.20 + 0.1 * k) for k in range(11)]
+            ramp_zs = [_ground_top_z_strict_f32(sample_x, -48.20 + 0.1 * k) for k in range(11)]
             for k in range(len(ramp_zs) - 1):
                 self.assertGreater(ramp_zs[k + 1], ramp_zs[k])
-                self.assertAlmostEqual(ramp_zs[k + 1] - ramp_zs[k], 0.0102, places=6)
+                self.assertAlmostEqual(ramp_zs[k + 1] - ramp_zs[k], 0.0102, places=5)
 
         # Ensure NO object (incl raised red barrier arm!) obstructs the centered 2.5m wide x 2.1m high parking driveway
-        # Centerline X=49.9 -> clear corridor X=48.65..51.15 (and centered on gate X=50.0 -> 48.65..51.25), Y=-48.5..-40.0, Z<2.5
         for obj in run1:
             if obj["name"] == "Ground_Campus_Base":
                 continue
@@ -497,13 +512,43 @@ class TestBuildCampusPortable(unittest.TestCase):
                 if cx_c + r_max > 48.65 and cx_c - r_max < 51.25 and cy_c + r_max > -48.5 and cy_c - r_max < -40.0 and cz0 < 2.5:
                     self.fail(f"{obj['name']} cylinder obstructs centered 2.5m x 2.1m parking driveway: {cy}")
 
-        # Visible raised open red barrier arm must still be present at the right parking gate
+        # Verify raised open red barrier arm angle via actual transformed endpoint vertical rise
         gates_obj_for_arm = next(o for o in run1 if o["name"] == "Perimeter_Fence_and_Gates")
         raised_arms = [
             ob for ob in gates_obj_for_arm["oriented_boxes"]  # type: ignore[index]
-            if ob[3] == "Mat_Sign_Red" and ob[0][0] > 51.5 and ob[1][2] >= 2.0
+            if ob[3] == "Mat_Sign_Red" and ob[0][0] > 51.5
         ]
         self.assertEqual(len(raised_arms), 1, f"Expected visible raised open red barrier arm, got {raised_arms}")
+        (arm_cx, arm_cy, arm_cz), (arm_sx, arm_sy, arm_sz), (rx_deg, ry_deg, rz_deg), _ = raised_arms[0]
+        # Compute actual rotated endpoints along the arm's longest local axis (XYZ Euler matching MeshBatch.add_oriented_box)
+        longest = max(arm_sx, arm_sy, arm_sz)
+        if longest == arm_sz:
+            half_axis = (0.0, 0.0, 0.5 * arm_sz)
+        elif longest == arm_sx:
+            half_axis = (0.5 * arm_sx, 0.0, 0.0)
+        else:
+            half_axis = (0.0, 0.5 * arm_sy, 0.0)
+
+        def _rot_xyz(v: tuple[float, float, float]) -> tuple[float, float, float]:
+            vx, vy, vz = v
+            rx, ry, rz = math.radians(rx_deg), math.radians(ry_deg), math.radians(rz_deg)
+            vy, vz = vy * math.cos(rx) - vz * math.sin(rx), vy * math.sin(rx) + vz * math.cos(rx)
+            vx, vz = vx * math.cos(ry) + vz * math.sin(ry), -vx * math.sin(ry) + vz * math.cos(ry)
+            vx, vy = vx * math.cos(rz) - vy * math.sin(rz), vx * math.sin(rz) + vy * math.cos(rz)
+            return (vx, vy, vz)
+
+        dv = _rot_xyz(half_axis)
+        p_a = (arm_cx - dv[0], arm_cy - dv[1], arm_cz - dv[2])
+        p_b = (arm_cx + dv[0], arm_cy + dv[1], arm_cz + dv[2])
+        bot_pt, top_pt = (p_a, p_b) if p_a[2] <= p_b[2] else (p_b, p_a)
+        arm_rise = top_pt[2] - bot_pt[2]
+        arm_horiz = math.hypot(top_pt[0] - bot_pt[0], top_pt[1] - bot_pt[1])
+        arm_angle_deg = math.degrees(math.atan2(arm_rise, arm_horiz))
+        self.assertGreaterEqual(arm_rise, 2.30, f"Barrier arm vertical rise too small: {arm_rise:.3f}m")
+        self.assertGreaterEqual(arm_angle_deg, 75.0, f"Barrier arm not raised open: {arm_angle_deg:.1f}deg")
+        self.assertGreater(bot_pt[0], 51.5, f"Barrier pivot encroaches on driveway: x={bot_pt[0]:.2f}")
+        self.assertGreater(top_pt[0], 51.5, f"Barrier tip encroaches on driveway: x={top_pt[0]:.2f}")
+        self.assertLess(top_pt[2], 3.70, f"Raised barrier tip hits overhead lintel: z={top_pt[2]:.2f}")
 
         for i, a in enumerate(boxes):
             for c in boxes[i + 1 :]:
