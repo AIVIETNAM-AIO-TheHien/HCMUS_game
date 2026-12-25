@@ -811,11 +811,11 @@ BENCH_SPECS: tuple[BenchSpec, ...] = (
 CAMERAS: tuple[CameraSpec, ...] = (
     CameraSpec(
         name="Cam_Overview_34",
-        purpose="Góc phối cảnh 3/4 trên cao phía trước-trái (-X) bao trọn đường Nguyễn Văn Cừ, Cổng chính 227, Tòa nhà I, GĐ1, sân B–A, dãy F và thấy rõ toàn bộ GĐ2 vượt qua dãy F",
+        purpose="Góc phối cảnh 3/4 trên cao phía trước-trái (-X) bao trọn đường Nguyễn Văn Cừ, Cổng chính 227, Tòa nhà I, GĐ1, sân B–A, dãy F và hiện rõ toàn khối GĐ2 tách biệt sau dãy F",
         camera_type="PERSP",
-        location=(-90.0, -126.0, 214.0),
-        target=(-2.0, -15.0, 0.0),
-        lens_mm=27.5,
+        location=(-110.0, -64.0, 320.0),
+        target=(-1.0, -7.0, 0.0),
+        lens_mm=32.0,
         render_width=1920,
         render_height=1080,
         output_filename="Campus_Overview.png",
@@ -890,9 +890,9 @@ QA_CLOSEUP_CAMERAS: tuple[CameraSpec, ...] = (
 
 # Default saved 3D Viewport framing (elevated front-left 3/4 hero view matching Cam_Overview_34)
 VIEWPORT_DEFAULT: dict[str, Any] = {
-    "eye": (-90.0, -126.0, 214.0),
-    "target": (-2.0, -15.0, 0.0),
-    "lens_mm": 28.5,
+    "eye": (-110.0, -64.0, 320.0),
+    "target": (-1.0, -7.0, 0.0),
+    "lens_mm": 33.0,
     "shading_type": "SOLID",
     "color_type": "MATERIAL",
     "light": "STUDIO",
@@ -1181,35 +1181,66 @@ def _ray_hits_aabb(
     return 1e-4 < tmin < 0.999
 
 
-def check_gd2_visibility_from_overview(margin: float = 0.90) -> dict[str, Any]:
-    """Verify GD2's actual roof CENTER line (not just rear lip) is unobstructed by F/H in Cam_Overview_34."""
+def check_gd2_visibility_from_overview(
+    margin: float = 0.90,
+    min_roof_ratio: float = 0.85,
+    nx: int = 20,
+    ny: int = 10,
+) -> dict[str, Any]:
+    """Verify GD2 is unmistakably readable as a distinct block in Cam_Overview_34 using a 200-pt actual-Z roof grid."""
     cam = next(c for c in CAMERAS if c.name == "Cam_Overview_34")
     gd2 = BUILDINGS_BY_ID["GD2"]
-    occluders = [
-        (b.id, (b.x0, b.y0, 0.0, b.x1, b.y1, b.height))
-        for b in BUILDINGS
-        if b.id != "GD2"
-    ]
-    cy = 0.5 * (gd2.y0 + gd2.y1)
-    sample_xs = [gd2.x0 + (gd2.x1 - gd2.x0) * frac for frac in (0.10, 0.30, 0.50, 0.70, 0.90)]
-    visible_pts = 0
-    occluded: list[str] = []
-    for sx in sample_xs:
-        pt = (sx, cy, gd2.height)
-        nx, ny, depth = project_point_to_camera(pt, cam)
-        if depth <= 0.0 or abs(nx) > margin or abs(ny) > margin:
-            occluded.append(f"out_of_frame@{sx:.1f}")
+    # Parapet-accurate occluder AABBs matching built geometry overhangs
+    occluders: list[tuple[str, tuple[float, float, float, float, float, float]]] = []
+    for b in BUILDINGS:
+        if b.id == "GD2":
             continue
-        hit_by = [bid for bid, box in occluders if _ray_hits_aabb(cam.location, pt, box)]
-        if hit_by:
-            occluded.append(f"x={sx:.1f} blocked by {hit_by}")
-        else:
-            visible_pts += 1
+        pad = 0.25 if b.id in ("I", "F", "H", "C", "B", "E") else 0.45
+        occluders.append((b.id, (b.x0 - pad, b.y0 - pad, 0.0, b.x1 + pad, b.y1 + pad, b.height)))
+
+    total_roof = nx * ny
+    vis_roof = 0
+    total_upper = 0
+    vis_upper = 0
+    for ix in range(nx):
+        sx = gd2.x0 + (gd2.x1 - gd2.x0) * (ix + 0.5) / float(nx)
+        for iy in range(ny):
+            sy = gd2.y0 + (gd2.y1 - gd2.y0) * (iy + 0.5) / float(ny)
+            in_upper = (gd2.x0 + 2.0 <= sx <= gd2.x1 - 2.0) and (gd2.y0 + 1.4 <= sy <= gd2.y1 - 1.4)
+            sz = gd2.height if in_upper else (gd2.height - 1.8)
+            if in_upper:
+                total_upper += 1
+            pt = (sx, sy, sz)
+            px, py, depth = project_point_to_camera(pt, cam)
+            if depth <= 0.0 or abs(px) > margin or abs(py) > margin:
+                continue
+            if not any(_ray_hits_aabb(cam.location, pt, box) for _, box in occluders):
+                vis_roof += 1
+                if in_upper:
+                    vis_upper += 1
+
+    # Also check GD2's west wall facade & south clerestory ribbon so it reads as a 3D standalone block
+    west_pts = [(gd2.x0, gd2.y0 + 1.0 + (gd2.y1 - gd2.y0 - 2.0) * (i / 5.0), 5.0) for i in range(6)]
+    south_clere_pts = [(gd2.x0 + 3.0 + (gd2.x1 - gd2.x0 - 6.0) * (i / 5.0), gd2.y0 + 1.4, gd2.height - 0.8) for i in range(6)]
+    vis_west = sum(1 for pt in west_pts if not any(_ray_hits_aabb(cam.location, pt, box) for _, box in occluders))
+    vis_clere = sum(1 for pt in south_clere_pts if not any(_ray_hits_aabb(cam.location, pt, box) for _, box in occluders))
+
+    roof_ratio = vis_roof / float(total_roof)
+    visible = (
+        roof_ratio >= min_roof_ratio
+        and vis_upper == total_upper
+        and vis_west >= 5
+        and vis_clere >= 5
+    )
     return {
-        "visible": visible_pts == len(sample_xs),
-        "visible_roof_center_points": visible_pts,
-        "total_roof_center_points": len(sample_xs),
-        "occluded": occluded,
+        "visible": visible,
+        "visible_roof_points": vis_roof,
+        "total_roof_points": total_roof,
+        "visible_roof_ratio": round(roof_ratio, 3),
+        "visible_upper_roof_points": vis_upper,
+        "total_upper_roof_points": total_upper,
+        "visible_west_facade_points": vis_west,
+        "visible_south_clerestory_points": vis_clere,
     }
 
 

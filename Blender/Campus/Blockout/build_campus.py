@@ -1470,11 +1470,14 @@ def build_site_and_roads(materials: dict[str, Any], col: Any) -> Any:
     # Main campus yard datum slab (extends cleanly behind Building F & GD2 to Y=61.5)
     b.add_box(-73.0, -43.0, -0.18, 74.0, 61.5, 0.00, "Mat_Paving_Courtyard")
 
-    # 1. Nguyen Van Cu avenue (-Y street front) + granite curb + road markings + zebra crosswalk
+    # 1. Nguyen Van Cu avenue (-Y street front) + dropped-curb parking driveway + road markings + zebra crosswalk
     b.add_box(sx0, -58.5, -0.18, sx1, -48.0, -0.08, "Mat_Asphalt_Road")
     b.add_box(sx0, sy0, -0.18, sx1, -58.5, 0.02, "Mat_Paving_Light")  # opposite sidewalk strip
-    # Curb stones along street edge of Nguyen Van Cu
-    b.add_box(sx0, -48.18, -0.18, sx1, -47.82, 0.07, "Mat_Granite_Dark")
+    # Curb stones along street edge of Nguyen Van Cu (split cleanly at Right Parking Gate driveway X=45.8..54.0!)
+    b.add_box(sx0, -48.18, -0.18, 45.8, -47.82, 0.07, "Mat_Granite_Dark")
+    b.add_box(54.0, -48.18, -0.18, sx1, -47.82, 0.07, "Mat_Granite_Dark")
+    # Sloped dropped-curb driveway apron ramp smoothly rising from street asphalt (-0.08 @ Y=-48.20) to driveway (+0.022 @ Y=-47.20)
+    b.add_oriented_box((49.9, -47.70, -0.0787), (8.2, 1.01, 0.10), (5.82, 0.0, 0.0), "Mat_Granite_Dark")
     # Dashed white centerline along Nguyen Van Cu (cleanly proud of asphalt -0.08)
     for dx in range(-72, 74, 8):
         b.add_box(dx, -53.40, -0.08, dx + 4.2, -53.10, -0.065, "Mat_Road_Marking")
@@ -1485,12 +1488,13 @@ def build_site_and_roads(materials: dict[str, Any], col: Any) -> Any:
     for zx in range(1, 10):
         b.add_box(zx - 0.25, -57.7, -0.08, zx + 0.30, -48.8, -0.064, "Mat_Road_Marking")
 
-    # 2. Nguyen Van Cu Sidewalk (Y = -48..-43)
-    b.add_box(sx0, -48.0, -0.18, sx1, -43.0, 0.045, "Mat_Paving_Light")
+    # 2. Nguyen Van Cu Sidewalk (Y = -48..-43, split cleanly at Right Parking Gate driveway X=45.8..54.0)
+    b.add_box(sx0, -48.0, -0.18, 45.8, -43.0, 0.045, "Mat_Paving_Light")
+    b.add_box(54.0, -48.0, -0.18, sx1, -43.0, 0.045, "Mat_Paving_Light")
 
     # 3. Internal Campus Asphalt Drives (strictly non-overlapping segments -> zero Cycles coplanar Z-fighting!)
-    # Right-side Parking Gate Drive (+X, between GD1/Info/E and IT Center, matching Sơ đồ trường.jpg)
-    b.add_box(45.8, -43.0, -0.02, 54.0, 45.0, 0.022, "Mat_Asphalt_Road")
+    # Continuous Right-side Parking Gate Drive (+X): extends seamlessly across sidewalk from dropped-curb ramp (Y=-47.20) to Y=45.0!
+    b.add_box(45.8, -47.20, -0.18, 54.0, 45.0, 0.022, "Mat_Asphalt_Road")
     # Cross-Campus Spine Road (cleanly meets Right Parking Drive at X=45.8 with zero overlap!)
     b.add_box(-56.5, -18.5, -0.02, 45.8, -11.2, 0.022, "Mat_Asphalt_Road")
     # B–A Courtyard Loop Drive (starts cleanly past the Flagpole entry apron at Y=-4.2)
@@ -2117,6 +2121,19 @@ def export_glb(filepath: Path) -> None:
     bpy.ops.export_scene.gltf(**safe_kwargs)
 
 
+def expected_preview_dimensions(smoke: bool = False) -> dict[str, tuple[int, int]]:
+    """Return exact expected (width, height) per preview PNG for full vs smoke build modes."""
+    dims: dict[str, tuple[int, int]] = {}
+    for spec in cs.CAMERAS:
+        if not spec.output_filename:
+            continue
+        if smoke:
+            dims[spec.output_filename] = (480, 270 if spec.name == "Cam_Overview_34" else 360)
+        else:
+            dims[spec.output_filename] = (spec.render_width, spec.render_height)
+    return dims
+
+
 def render_previews(
     scene: Any,
     cameras: dict[str, Any],
@@ -2127,6 +2144,7 @@ def render_previews(
 ) -> list[Path]:
     """Render polished perspective 3/4 overview (16:9) and orthographic top-view (1600x1200 4:3) PNGs."""
     abs_out_dir = output_dir.expanduser().resolve()
+    target_dims = expected_preview_dimensions(smoke=smoke)
     rendered: list[Path] = []
     for spec in cs.CAMERAS:
         if not spec.output_filename:
@@ -2137,13 +2155,12 @@ def render_previews(
         if spec.camera_type == "ORTHO" and spec.render_ortho_scale is not None:
             cam_obj.data.ortho_scale = spec.render_ortho_scale
 
+        res_x, res_y = target_dims[spec.output_filename]
+        scene.render.resolution_x = res_x
+        scene.render.resolution_y = res_y
         if smoke:
-            scene.render.resolution_x = 480
-            scene.render.resolution_y = 270 if spec.name == "Cam_Overview_34" else 360
             samples = samples_override or 8
         else:
-            scene.render.resolution_x = spec.render_width
-            scene.render.resolution_y = spec.render_height
             default_samples = 48 if spec.name == "Cam_Overview_34" else 32
             samples = samples_override or default_samples
         scene.render.resolution_percentage = 100
@@ -2273,6 +2290,78 @@ def validate_glb_artifact(glb_path: Path) -> tuple[list[str], dict[str, Any]]:
     elif has_bin and int(buffers[0].get("byteLength", 0)) > bin_len:
         errors.append(f"GLB buffer byteLength {buffers[0].get('byteLength')} exceeds BIN chunk {bin_len}")
 
+    comp_byte_sizes = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4}
+    type_comp_counts = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT2": 4, "MAT3": 9, "MAT4": 16}
+
+    def _accessor_is_valid(
+        acc_idx: Any,
+        *,
+        expected_type: str,
+        allowed_comp_types: set[int],
+        min_count: int,
+    ) -> bool:
+        if not has_bin or not isinstance(acc_idx, int) or not (0 <= acc_idx < len(accessors)):
+            return False
+        acc = accessors[acc_idx]
+        if not isinstance(acc, dict):
+            return False
+        acc_type = acc.get("type")
+        comp_type = acc.get("componentType")
+        count = acc.get("count")
+        if (
+            acc_type != expected_type
+            or not isinstance(comp_type, int)
+            or comp_type not in allowed_comp_types
+            or not isinstance(count, int)
+            or count < min_count
+        ):
+            return False
+        bv_idx = acc.get("bufferView")
+        if not isinstance(bv_idx, int) or not (0 <= bv_idx < len(buffer_views)):
+            return False
+        bv = buffer_views[bv_idx]
+        if not isinstance(bv, dict):
+            return False
+        buf_idx = bv.get("buffer", 0)
+        if not isinstance(buf_idx, int) or not (0 <= buf_idx < len(buffers)):
+            return False
+        buf_def = buffers[buf_idx]
+        if not isinstance(buf_def, dict):
+            return False
+        buf_len = buf_def.get("byteLength", 0)
+        bv_off = bv.get("byteOffset", 0)
+        bv_len = bv.get("byteLength", 0)
+        acc_off = acc.get("byteOffset", 0)
+        if (
+            not isinstance(buf_len, int)
+            or not isinstance(bv_off, int)
+            or not isinstance(bv_len, int)
+            or not isinstance(acc_off, int)
+            or buf_len <= 0
+            or bv_off < 0
+            or bv_len <= 0
+            or acc_off < 0
+        ):
+            return False
+        comp_bytes = comp_byte_sizes[comp_type]
+        elem_size = type_comp_counts[acc_type] * comp_bytes
+        if acc_off % comp_bytes != 0:
+            return False
+        bv_stride = bv.get("byteStride")
+        if bv_stride is not None:
+            if not isinstance(bv_stride, int) or bv_stride < elem_size or bv_stride % comp_bytes != 0:
+                return False
+            stride = bv_stride
+        else:
+            stride = elem_size
+        required_bytes = acc_off + (count - 1) * stride + elem_size
+        if required_bytes > bv_len:
+            return False
+        bv_end = bv_off + bv_len
+        if bv_end > buf_len or bv_end > bin_len:
+            return False
+        return True
+
     def _mesh_is_drawable(mesh_idx: Any) -> bool:
         if not isinstance(mesh_idx, int) or not (0 <= mesh_idx < len(meshes)):
             return False
@@ -2288,21 +2377,22 @@ def validate_glb_artifact(glb_path: Path) -> tuple[list[str], dict[str, Any]]:
             attrs = prim.get("attributes")
             if not isinstance(attrs, dict) or "POSITION" not in attrs:
                 continue
-            pos_idx = attrs["POSITION"]
-            if not isinstance(pos_idx, int) or not (0 <= pos_idx < len(accessors)):
+            if not _accessor_is_valid(
+                attrs["POSITION"],
+                expected_type="VEC3",
+                allowed_comp_types={5126},
+                min_count=8,
+            ):
                 continue
-            acc = accessors[pos_idx]
-            if not isinstance(acc, dict):
-                continue
-            if acc.get("type") != "VEC3" or int(acc.get("count", 0)) < 8:
-                continue
-            bv_idx = acc.get("bufferView")
-            if not isinstance(bv_idx, int) or not (0 <= bv_idx < len(buffer_views)):
-                continue
-            bv = buffer_views[bv_idx]
-            bv_end = int(bv.get("byteOffset", 0)) + int(bv.get("byteLength", 0))
-            if int(bv.get("byteLength", 0)) > 0 and (not has_bin or bv_end <= bin_len):
-                return True
+            if "indices" in prim and prim["indices"] is not None:
+                if not _accessor_is_valid(
+                    prim["indices"],
+                    expected_type="SCALAR",
+                    allowed_comp_types={5121, 5123, 5125},
+                    min_count=3,
+                ):
+                    continue
+            return True
         return False
 
     node_by_name = {n.get("name"): n for n in nodes if isinstance(n, dict) and n.get("name")}
@@ -2381,8 +2471,10 @@ def validate_png_artifact(
     *,
     min_width: int = 320,
     min_height: int = 180,
+    expected_width: int | None = None,
+    expected_height: int | None = None,
 ) -> tuple[list[str], dict[str, int]]:
-    """Validate PNG signature, IHDR metadata, chunk CRC-32s, and zlib IDAT scanline decode using stdlib only."""
+    """Validate PNG signature, IHDR metadata, exact/minimum resolution, chunk CRC-32s, and zlib IDAT scanlines."""
     errors: list[str] = []
     info: dict[str, int] = {}
     if not png_path.is_file():
@@ -2398,7 +2490,12 @@ def validate_png_artifact(
     width, height, bit_depth, color_type, compression, filter_method, interlace = struct.unpack_from(">IIBBBBB", raw, 16)
     info["width"] = width
     info["height"] = height
-    if width < min_width or height < min_height:
+    if expected_width is not None and expected_height is not None:
+        if (width, height) != (expected_width, expected_height):
+            errors.append(
+                f"PNG {png_path.name} resolution {width}x{height} != expected {expected_width}x{expected_height}"
+            )
+    elif width < min_width or height < min_height:
         errors.append(f"PNG {png_path.name} resolution {width}x{height} below minimum {min_width}x{min_height}")
     if bit_depth not in (1, 2, 4, 8, 16) or color_type not in (0, 2, 3, 4, 6):
         errors.append(f"PNG {png_path.name} invalid bit_depth={bit_depth} or color_type={color_type}")
@@ -2460,8 +2557,14 @@ def validate_png_artifact(
     return errors, info
 
 
-def verify_reopened_blend(blend_path: Path, output_dir: Path, expect_previews: bool = True) -> dict[str, Any]:
-    """Reopen ``Campus.blend`` and verify scene layout, positions, viewport, GLB frustum, and PNG structure."""
+def verify_reopened_blend(
+    blend_path: Path,
+    output_dir: Path,
+    expect_previews: bool = True,
+    *,
+    smoke: bool = False,
+) -> dict[str, Any]:
+    """Reopen ``Campus.blend`` and verify scene layout, GD2 visibility, viewport, GLB footprint, and exact PNG sizes."""
     abs_blend = blend_path.expanduser().resolve()
     abs_out_dir = output_dir.expanduser().resolve()
     try:
@@ -2546,6 +2649,23 @@ def verify_reopened_blend(blend_path: Path, output_dir: Path, expect_previews: b
             errors.append("Reopened Building_F does not sit behind H/C/B/A/E (+Y)")
         if b_bounds["GD2"][1] <= b_bounds["F"][4]:
             errors.append("Reopened Building_GD2 is not behind Building_F (+Y)")
+        if "Cam_Overview_34" in present_objs:
+            cam_loc = tuple(present_objs["Cam_Overview_34"].location)
+            gd2_spec = cs.BUILDINGS_BY_ID["GD2"]
+            reopened_occluders = [
+                b_bounds[k] for k in b_bounds if k != "GD2"
+            ]
+            vis_grid = 0
+            for ix in range(20):
+                sx = gd2_spec.x0 + (gd2_spec.x1 - gd2_spec.x0) * (ix + 0.5) / 20.0
+                for iy in range(10):
+                    sy = gd2_spec.y0 + (gd2_spec.y1 - gd2_spec.y0) * (iy + 0.5) / 10.0
+                    in_up = (gd2_spec.x0 + 2.0 <= sx <= gd2_spec.x1 - 2.0) and (gd2_spec.y0 + 1.4 <= sy <= gd2_spec.y1 - 1.4)
+                    sz = gd2_spec.height if in_up else (gd2_spec.height - 1.8)
+                    if not any(cs._ray_hits_aabb(cam_loc, (sx, sy, sz), box) for box in reopened_occluders):
+                        vis_grid += 1
+            if vis_grid < 160:
+                errors.append(f"Reopened Building_GD2 overview roof visibility too low ({vis_grid}/200 < 160)")
     if "Building_Canteen" in present_objs:
         errors.append("Removed building still present in scene: Building_Canteen")
 
@@ -2602,8 +2722,13 @@ def verify_reopened_blend(blend_path: Path, output_dir: Path, expect_previews: b
 
     png_info: dict[str, dict[str, int]] = {}
     if expect_previews:
-        for fname in ("Campus_Overview.png", "Campus_TopView.png"):
-            perrs, pmeta = validate_png_artifact(abs_out_dir / fname, min_width=320, min_height=180)
+        expected_dims = expected_preview_dimensions(smoke=smoke)
+        for fname, (exp_w, exp_h) in expected_dims.items():
+            perrs, pmeta = validate_png_artifact(
+                abs_out_dir / fname,
+                expected_width=exp_w,
+                expected_height=exp_h,
+            )
             errors.extend(perrs)
             if "size_bytes" in pmeta:
                 artifacts[fname] = pmeta["size_bytes"]
@@ -2707,9 +2832,9 @@ def build_entire_campus(
         if render_qa:
             render_qa_closeups(scene, abs_out_dir, smoke=smoke, samples_override=samples)
 
-    # Reopen saved Campus.blend to verify portability, viewport setup, and geometry integrity
+    # Reopen saved Campus.blend to verify portability, viewport setup, exact preview dims, and geometry integrity
     if verify_reopen:
-        report = verify_reopened_blend(blend_path, abs_out_dir, expect_previews=not skip_render)
+        report = verify_reopened_blend(blend_path, abs_out_dir, expect_previews=not skip_render, smoke=smoke)
     else:
         report = {"ok": True, "blend_path": str(blend_path), "glb_path": str(glb_path)}
 
@@ -2755,7 +2880,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.verify_only:
         blend_path = args.output_dir / "Campus.blend"
-        report = verify_reopened_blend(blend_path, args.output_dir, expect_previews=not args.skip_render)
+        report = verify_reopened_blend(
+            blend_path,
+            args.output_dir,
+            expect_previews=not args.skip_render,
+            smoke=args.smoke,
+        )
         print("=== CAMPUS_VERIFY_REPORT ===")
         print(json.dumps(report, indent=2, ensure_ascii=False))
         return 0 if report["ok"] else 1

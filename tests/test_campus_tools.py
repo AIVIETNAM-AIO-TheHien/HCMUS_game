@@ -36,6 +36,7 @@ class _RecordingBatch:
         self.primitive_count = 0
         self.invalid_ops: list[str] = []
         self.boxes: list[tuple[float, float, float, float, float, float, str]] = []
+        self.oriented_boxes: list[tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float], str]] = []
         self.front_y_quads: list[tuple[float, float, float, float, float, str]] = []
         self.texts: list[str] = []
         self.stairs_count = 0
@@ -65,6 +66,7 @@ class _RecordingBatch:
             self.invalid_ops.append(f"{self.name}: invalid oriented_box size={size}")
         if any(not math.isfinite(v) for v in (*center, *rot_deg)):
             self.invalid_ops.append(f"{self.name}: non-finite oriented_box transform")
+        self.oriented_boxes.append((center, size, rot_deg, mat))
         self._record(mat)
 
     def add_cylinder(
@@ -189,6 +191,7 @@ class _RecordingBatch:
             "primitive_count": self.primitive_count,
             "invalid_ops": list(self.invalid_ops),
             "boxes": list(self.boxes),
+            "oriented_boxes": list(self.oriented_boxes),
             "front_y_quads": list(self.front_y_quads),
             "texts": list(self.texts),
             "stairs_count": self.stairs_count,
@@ -406,6 +409,24 @@ class TestBuildCampusPortable(unittest.TestCase):
         self.assertGreater(marking_top, street_asphalt_top)
         self.assertGreater(promenade_top, internal_drive_top)
 
+        # Right Parking Gate (X=45.8..54.0): dropped curb + sloped apron ramp + continuous asphalt across sidewalk
+        blocking_curb = [
+            bx for bx in boxes
+            if bx[6] == "Mat_Granite_Dark" and bx[5] > 0.0 and bx[1] <= -47.8 and bx[4] >= -48.2 and bx[0] < 54.0 and bx[3] > 45.8
+        ]
+        self.assertEqual(blocking_curb, [], f"High curb blocks right parking gate driveway: {blocking_curb}")
+        right_drive = [
+            bx for bx in boxes
+            if bx[6] == "Mat_Asphalt_Road" and bx[0] == 45.8 and bx[3] == 54.0
+        ]
+        self.assertEqual(len(right_drive), 1)
+        self.assertLessEqual(right_drive[0][1], -47.0, "Right parking driveway must continue across sidewalk")
+        apron_ramps = [
+            ob for ob in ground["oriented_boxes"]  # type: ignore[index]
+            if 48.0 <= ob[0][0] <= 52.0 and -48.2 <= ob[0][1] <= -47.2 and ob[2][0] > 1.0
+        ]
+        self.assertEqual(len(apron_ramps), 1, "Expected sloped dropped-curb apron ramp at right parking gate")
+
         for i, a in enumerate(boxes):
             for c in boxes[i + 1 :]:
                 ox = min(a[3], c[3]) - max(a[0], c[0])
@@ -526,12 +547,59 @@ class TestBuildCampusPortable(unittest.TestCase):
             include_primitives: bool = True,
             bind_node_meshes: bool = True,
             camera_count: int = 5,
+            bv_byte_length_override: int | None = None,
+            acc_byte_offset: int = 0,
+            byte_stride: int | None = None,
+            bin_truncate_bytes: int | None = None,
+            include_indices: bool = False,
+            indices_bv_len_override: int | None = None,
         ) -> bytes:
             verts = [(x, y, z) for x in (0.0, 1.0) for y in (0.0, 1.0) for z in (0.0, 1.0)]
-            bin_bytes = b"".join(struct.pack("<fff", *v) for v in verts)
+            pos_bytes = b"".join(struct.pack("<fff", *v) for v in verts)
+            idx_bytes = struct.pack("<HHH", 0, 1, 2) + b"\x00\x00" if include_indices else b""
+            bin_bytes = pos_bytes + idx_bytes
+            if bin_truncate_bytes is not None:
+                bin_bytes = bin_bytes[:bin_truncate_bytes]
+            while len(bin_bytes) % 4 != 0:
+                bin_bytes += b"\x00"
+            pos_bv: dict[str, object] = {
+                "buffer": 0,
+                "byteOffset": 0,
+                "byteLength": len(pos_bytes) if bv_byte_length_override is None else bv_byte_length_override,
+            }
+            if byte_stride is not None:
+                pos_bv["byteStride"] = byte_stride
+            bvs: list[dict[str, object]] = [pos_bv]
+            accs: list[dict[str, object]] = [
+                {
+                    "bufferView": 0,
+                    "byteOffset": acc_byte_offset,
+                    "componentType": 5126,
+                    "count": len(verts),
+                    "type": "VEC3",
+                }
+            ]
+            prim: dict[str, object] = {"attributes": {"POSITION": 0}}
+            if include_indices:
+                bvs.append(
+                    {
+                        "buffer": 0,
+                        "byteOffset": len(pos_bytes),
+                        "byteLength": 6 if indices_bv_len_override is None else indices_bv_len_override,
+                    }
+                )
+                accs.append(
+                    {
+                        "bufferView": 1,
+                        "componentType": 5123,
+                        "count": 3,
+                        "type": "SCALAR",
+                    }
+                )
+                prim["indices"] = 1
             mesh_def: dict[str, object] = {"name": "campus_mesh"}
             if include_primitives:
-                mesh_def["primitives"] = [{"attributes": {"POSITION": 0}}]
+                mesh_def["primitives"] = [prim]
             nodes = []
             for name in required_drawable:
                 nd: dict[str, object] = {"name": name}
@@ -558,15 +626,8 @@ class TestBuildCampusPortable(unittest.TestCase):
             gltf = {
                 "asset": {"version": "2.0"},
                 "buffers": [{"byteLength": len(bin_bytes)}],
-                "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(bin_bytes)}],
-                "accessors": [
-                    {
-                        "bufferView": 0,
-                        "componentType": 5126,
-                        "count": len(verts),
-                        "type": "VEC3",
-                    }
-                ],
+                "bufferViews": bvs,
+                "accessors": accs,
                 "meshes": [mesh_def],
                 "materials": [{"name": "mat0"}],
                 "cameras": cameras,
@@ -642,19 +703,63 @@ class TestBuildCampusPortable(unittest.TestCase):
             errs, _ = bc.validate_glb_artifact(clipped_glb)
             self.assertTrue(any("Y coverage" in e for e in errs), errs)
 
-            # Genuine drawable 5-camera GLB with 16:9 top camera (xmag=121, ymag=68.0625) MUST PASS
+            # Short/under-sized bufferView (e.g. 1 byte or 48 bytes for 96-byte POSITION accessor), bad offset/stride, or short indices MUST FAIL
+            short_bv_glb = p / "short_bv.glb"
+            short_bv_glb.write_bytes(_make_glb(121.0, 68.0625, bv_byte_length_override=1))
+            errs, _ = bc.validate_glb_artifact(short_bv_glb)
+            self.assertTrue(any("drawable mesh" in e for e in errs), errs)
+
+            trunc_bin_glb = p / "trunc_bin.glb"
+            trunc_bin_glb.write_bytes(_make_glb(121.0, 68.0625, bin_truncate_bytes=48))
+            errs, _ = bc.validate_glb_artifact(trunc_bin_glb)
+            self.assertTrue(any("drawable mesh" in e for e in errs), errs)
+
+            bad_offset_glb = p / "bad_offset.glb"
+            bad_offset_glb.write_bytes(_make_glb(121.0, 68.0625, acc_byte_offset=12))
+            errs, _ = bc.validate_glb_artifact(bad_offset_glb)
+            self.assertTrue(any("drawable mesh" in e for e in errs), errs)
+
+            bad_stride_glb = p / "bad_stride.glb"
+            bad_stride_glb.write_bytes(_make_glb(121.0, 68.0625, byte_stride=8))
+            errs, _ = bc.validate_glb_artifact(bad_stride_glb)
+            self.assertTrue(any("drawable mesh" in e for e in errs), errs)
+
+            short_idx_glb = p / "short_idx.glb"
+            short_idx_glb.write_bytes(_make_glb(121.0, 68.0625, include_indices=True, indices_bv_len_override=2))
+            errs, _ = bc.validate_glb_artifact(short_idx_glb)
+            self.assertTrue(any("drawable mesh" in e for e in errs), errs)
+
+            # Genuine drawable 5-camera GLB with full 96-byte POSITION + valid indices + 16:9 top camera MUST PASS
             good_glb = p / "good.glb"
-            good_glb.write_bytes(_make_glb(121.0, 68.0625))
+            good_glb.write_bytes(_make_glb(121.0, 68.0625, include_indices=True))
             errs, info = bc.validate_glb_artifact(good_glb)
             self.assertEqual(errs, [], errs)
             self.assertIn("glb_top_cam_coverage", info)
 
-            # Genuine zlib/CRC-valid PNG passes; corrupt IDAT, bad CRC, truncated scanlines, and tiny PNG MUST FAIL
-            good_png = p / "good.png"
-            good_png.write_bytes(_make_png(480, 360))
-            perrs, pinfo = bc.validate_png_artifact(good_png)
+            # Exact per-camera & per-mode PNG dimension checks (swapped or smoke-sized PNGs rejected in full mode!)
+            full_dims = bc.expected_preview_dimensions(smoke=False)
+            smoke_dims = bc.expected_preview_dimensions(smoke=True)
+            self.assertEqual(full_dims, {"Campus_Overview.png": (1920, 1080), "Campus_TopView.png": (1600, 1200)})
+            self.assertEqual(smoke_dims, {"Campus_Overview.png": (480, 270), "Campus_TopView.png": (480, 360)})
+
+            smoke_top_png = p / "smoke_top.png"
+            smoke_top_png.write_bytes(_make_png(480, 360))
+            perrs, pinfo = bc.validate_png_artifact(smoke_top_png, expected_width=480, expected_height=360)
             self.assertEqual(perrs, [], perrs)
             self.assertEqual((pinfo["width"], pinfo["height"]), (480, 360))
+            # Smoke 480x360 MUST FAIL full-mode 1600x1200 check
+            perrs, _ = bc.validate_png_artifact(smoke_top_png, expected_width=1600, expected_height=1200)
+            self.assertTrue(any("1600x1200" in e for e in perrs), perrs)
+            # Swapped 1920x1080 overview copied as TopView MUST FAIL 1600x1200 check
+            swapped_top_png = p / "swapped_top.png"
+            swapped_top_png.write_bytes(_make_png(1920, 1080))
+            perrs, _ = bc.validate_png_artifact(swapped_top_png, expected_width=1600, expected_height=1200)
+            self.assertTrue(any("1600x1200" in e for e in perrs), perrs)
+            # Valid full-res 1600x1200 TopView passes exact check
+            full_top_png = p / "full_top.png"
+            full_top_png.write_bytes(_make_png(1600, 1200))
+            perrs, _ = bc.validate_png_artifact(full_top_png, expected_width=1600, expected_height=1200)
+            self.assertEqual(perrs, [], perrs)
 
             corrupt_idat_png = p / "corrupt_idat.png"
             corrupt_idat_png.write_bytes(_make_png(480, 360, raw_idat=b"data"))

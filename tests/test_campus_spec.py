@@ -117,10 +117,13 @@ class TestCampusSpec(unittest.TestCase):
         overview_site = cs.check_camera_framing("Cam_Overview_34", margin=0.88, include_site_corners=True)
         self.assertTrue(overview_site["all_in_frame"], overview_site)
 
-        # GD2 actual roof CENTER line must be unobstructed by F/H in Cam_Overview_34
+        # GD2 200-point actual stepped-roof grid + west facade + south clerestory must read cleanly in Cam_Overview_34
         gd2_vis = cs.check_gd2_visibility_from_overview(margin=0.90)
         self.assertTrue(gd2_vis["visible"], gd2_vis)
-        self.assertEqual(gd2_vis["visible_roof_center_points"], gd2_vis["total_roof_center_points"])
+        self.assertGreaterEqual(gd2_vis["visible_roof_ratio"], 0.85, gd2_vis)
+        self.assertEqual(gd2_vis["visible_upper_roof_points"], gd2_vis["total_upper_roof_points"], gd2_vis)
+        self.assertGreaterEqual(gd2_vis["visible_west_facade_points"], 5, gd2_vis)
+        self.assertGreaterEqual(gd2_vis["visible_south_clerestory_points"], 5, gd2_vis)
 
         # TopView PNG 1600x1200 (4:3) while 16:9 .blend/.glb also frames whole campus (Nguyen Van Cu to GD2)
         top_cam = next(c for c in cs.CAMERAS if c.name == "Cam_TopView_Plan")
