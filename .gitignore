@@ -1,3 +1,5 @@
+# Private local material and environment
+References/
 .env
 .env.*
 !.env.example
@@ -5,13 +7,27 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
-.ipynb_checkpoints/
-data/
-checkpoints/
-.cache/
-*.safetensors
-*.ckpt
-*.pt
-*.pth
-results/runs/
-results/cache/
+
+# Blender backup files
+*.blend[0-9]*
+*.blend@
+
+# Unity-generated files. Keep source assets and their .meta files.
+/Unity/*/[Ll]ibrary/
+/Unity/*/[Tt]emp/
+/Unity/*/[Oo]bj/
+/Unity/*/[Bb]uild/
+/Unity/*/[Bb]uilds/
+/Unity/*/[Ll]ogs/
+/Unity/*/[Uu]ser[Ss]ettings/
+/Unity/*/[Mm]emoryCaptures/
+/Unity/*/[Rr]ecordings/
+/Unity/*/*.csproj
+/Unity/*/*.sln
+/Unity/*/*.slnx
+
+# Local editor and OS files
+.vs/
+.idea/
+.DS_Store
+Thumbs.db

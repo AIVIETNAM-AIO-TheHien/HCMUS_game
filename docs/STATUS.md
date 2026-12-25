@@ -1,24 +1,16 @@
-# Project status
+# Trạng thái dự án
 
-Last updated: TBD
-Branch/revision: TBD
+## Đã có
 
-## Current objective
-TBD
+- Khung thư mục nguồn Blender, vị trí dành cho Unity và [định hướng thiết kế](DECISIONS.md).
+- Bộ kiểm tra tài liệu tại `tests/test_docs.py`.
 
-## Verified progress
-No research implementation has been recorded yet.
+## Mục tiêu hiện tại
 
-## Active plan
-None.
+Dựng mặt bằng và khối ngoại thất toàn trường. Chưa có model campus, Unity project hay nhân vật điều khiển được trong repo.
 
-## Blockers and open questions
-TBD
+## Bước tiếp theo
 
-## Validation and evidence
-TBD; distinguish implemented from tested and completed.
+Đối chiếu sơ đồ trường với ảnh và video theo [quy trình dựng campus](METHODOLOGY.md). Chọn một kích thước có thể xác minh để lấy tỷ lệ. Ghi lại những khu vực chưa đủ góc chụp.
 
-## Next action
-Initialize project-specific context.
-
-Update when material progress, evidence, blockers or the next action changes. Replace stale facts rather than appending a session diary.
+Chưa có kế hoạch chi tiết đang chạy. Các mốc tiếp theo nằm trong [lộ trình](ROADMAP.md).
